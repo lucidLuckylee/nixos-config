@@ -24,3 +24,6 @@
 # Nix
 - In a repo with a `flake.nix`, enter its dev shell before running anything that needs project tooling (`nix develop -c <cmd>`, or via direnv if `.envrc` is present) so all dependencies are available.
 - When the project needs a tool or library installed on the machine, add it to the repo's `flake.nix` (dev shell for development tools, package inputs for runtime dependencies) instead of installing it globally or asking the user to.
+
+# Sharing
+- Never include Claude session links (claude.ai/code session URLs or IDs) in commits, PRs, issues, comments, or anything else that leaves this machine.
