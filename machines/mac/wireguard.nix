@@ -54,7 +54,7 @@ let
     # { name = "phone";  publicKey = "..."; ip = "10.8.0.3"; }
     { name = "laptop"; publicKey = "qwtpyijimpj8uQ0sRW3MNzNmyJtjuJKXg4DtCWpHMCI="; ip = "10.8.0.2"; note = "lucy laptop"; }
     { name = "guest01"; publicKey = "RTYdmdJFYairZgW6RnmtOFglA9/Mt8alMVk6V0ZCADw="; ip = "10.8.0.3"; note = "lukas phone"; }
-    { name = "guest02"; publicKey = "8w8pZtVjpBreasrFNSrhYWplaFDOsOrLXWQCtEtGqAo="; ip = "10.8.0.4"; note = "unassigned"; }
+    { name = "guest02"; publicKey = "8w8pZtVjpBreasrFNSrhYWplaFDOsOrLXWQCtEtGqAo="; ip = "10.8.0.4"; note = "tinka"; }
     { name = "guest03"; publicKey = "XSshvj7BMKiQ2+d3/DMSopfEns/NtXKVeitRADhOB2g="; ip = "10.8.0.5"; note = "unassigned"; }
     { name = "guest04"; publicKey = "6x+sIEFC0ou0X9We6wdDX1DzecbMCf5nL44H99j4YQ0="; ip = "10.8.0.6"; note = "unassigned"; }
     { name = "guest05"; publicKey = "3Toc/qDSms7L5xvqlCzIFMJRyc02UAnBapXwN8HOMxQ="; ip = "10.8.0.7"; note = "unassigned"; }
