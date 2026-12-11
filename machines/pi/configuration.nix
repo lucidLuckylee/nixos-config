@@ -15,7 +15,8 @@
 # store; see ~/Plans/NixOS.
 
 let
-  desktopSshProxy = pkgs.writeShellScript "desktop-ssh-proxy" ''
+  # Returns once the desktop's SSH port answers, waking it first if needed.
+  desktopAwake = pkgs.writeShellScript "desktop-awake" ''
     set -eu
     nc=${pkgs.netcat-openbsd}/bin/nc
     if ! $nc -z -w 2 10.42.0.2 22; then
@@ -30,8 +31,11 @@ let
         sleep 2
       done
     fi
+  '';
+  desktopSshProxy = pkgs.writeShellScript "desktop-ssh-proxy" ''
+    ${desktopAwake}
     # stdout is exclusively the desktop's SSH stream, including its host key.
-    exec $nc 10.42.0.2 22
+    exec ${pkgs.netcat-openbsd}/bin/nc 10.42.0.2 22
   '';
 in
 {
@@ -132,6 +136,22 @@ in
       PermitRootLogin = "no";
       PasswordAuthentication = false;
       KbdInteractiveAuthentication = false;
+    };
+  };
+
+  # One-tap desktop for clients that cannot run a ProxyCommand (the phone):
+  # SSH to 127.0.0.1:2222 with the Pi as jump host. The first connection
+  # wakes the desktop and is held until it answers; the relay exits when
+  # idle so the next connection checks again.
+  systemd.sockets.desktop-relay = {
+    wantedBy = [ "sockets.target" ];
+    listenStreams = [ "127.0.0.1:2222" ];
+  };
+  systemd.services.desktop-relay = {
+    serviceConfig = {
+      ExecStartPre = desktopAwake;
+      ExecStart = "${pkgs.systemd}/lib/systemd/systemd-socket-proxyd --exit-idle-time=30s 10.42.0.2:22";
+      TimeoutStartSec = 120;
     };
   };
 
