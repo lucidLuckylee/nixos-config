@@ -35,6 +35,17 @@ let
       fi
     fi
   '';
+
+  # Sway's `urgent deny` only covers X11 hints; Wayland windows still turn
+  # urgent by requesting activation, so clear urgency on quiet workspaces.
+  quietWorkspaces = pkgs.writeShellScript "sway-quiet-workspaces" ''
+    ${pkgs.sway}/bin/swaymsg -t subscribe -m '["window"]' \
+      | ${pkgs.jq}/bin/jq --unbuffered 'select(.change == "urgent" and .container.urgent) | .container.id' \
+      | while read -r id; do
+          ${pkgs.sway}/bin/swaymsg -q "[con_id=$id workspace=\"^(${pkgs.lib.concatMapStringsSep "|" (ws: ws.name)
+            (builtins.filter (ws: !(ws.urgent or true)) workspaces.named)})$\"] urgent disable" || true
+        done
+  '';
 in {
   imports = [
     ./firefox.nix
@@ -113,6 +124,19 @@ in {
       ExecStart = "%h/.local/bin/pass-store-sync";
     };
   };
+  systemd.user.services.sway-quiet-workspaces = {
+    Unit = {
+      Description = "Keep quiet Sway workspaces from turning urgent";
+      PartOf = [ "graphical-session.target" ];
+      After = [ "graphical-session.target" ];
+    };
+    Service = {
+      ExecStart = quietWorkspaces;
+      Restart = "on-failure";
+    };
+    Install.WantedBy = [ "graphical-session.target" ];
+  };
+
   systemd.user.timers.pass-store-sync = {
     Unit.Description = "Pull the pass store hourly";
     Timer = {
@@ -272,8 +296,7 @@ in {
             all = "";
           };
         }
-      ] ++ builtins.concatMap (ws: map (criteria: { command = "urgent deny"; inherit criteria; }) ws.assigns)
-        (builtins.filter (ws: !(ws.urgent or true)) workspaces.named);
+      ];
     };
     extraConfig = ''
       bindsym ${mod}+0 workspace number 10

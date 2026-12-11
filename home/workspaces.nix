@@ -2,7 +2,7 @@
 # Glyph comments identify the otherwise unreadable workspace names.
 # `assigns` lists Sway criteria whose windows always open on that workspace,
 # so they neither land on the current one nor steal focus from it.
-# `urgent = false` stops those windows from ever marking themselves urgent.
+# `urgent = false` clears urgency on that workspace (see sway-quiet-workspaces).
 {
   named = [
     { key = "space"; name = ""; assigns = [ { app_id = "^firefox$"; } ]; }  # seti-firefox  U+E658
