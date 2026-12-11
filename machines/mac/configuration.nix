@@ -2,31 +2,11 @@
 
 # M4 Mac configuration. Shared home settings live in ../../home/shared.nix.
 
-let
-  desktopSshProxy = pkgs.writeShellScript "desktop-ssh-proxy" ''
-    set -eu
-    if ! /usr/bin/nc -z -G 2 10.42.0.2 22; then
-      echo "Waking desktop…" >&2
-      ${pkgs.wakeonlan}/bin/wakeonlan -i 10.42.0.255 a8:a1:59:19:d8:53 >&2
-      deadline=$((SECONDS + 90))
-      until /usr/bin/nc -z -G 2 10.42.0.2 22; do
-        if (( SECONDS >= deadline )); then
-          echo "Desktop did not become reachable within 90 seconds." >&2
-          exit 1
-        fi
-        sleep 2
-      done
-    fi
-    # stdout is exclusively the desktop's SSH stream, including its host key.
-    exec /usr/bin/nc -G 5 10.42.0.2 22
-  '';
-in
 {
   imports = [
     ../../modules/overlays.nix
     ./window-manager.nix
     ./keyboard.nix
-    ./wireguard.nix
     ./llm.nix
   ];
 
@@ -35,13 +15,7 @@ in
 
   networking.hostName = "mac";
 
-  # Direct cable to the desktop on the built-in Ethernet port: fixed address,
-  # no router, so Wi-Fi keeps the default route.
-  system.activationScripts.postActivation.text = ''
-    /usr/sbin/networksetup -setmanual Ethernet 10.42.0.1 255.255.255.0
-  '';
-
-  # Router: external TCP 2223 -> 192.168.1.190:22.
+  # LAN only; from outside, jump through the Pi (machines/pi).
   services.openssh = {
     enable = true;
     extraConfig = ''
@@ -57,9 +31,6 @@ in
   users.users.lee = {
     name = "lee";
     home = "/Users/lee";
-    openssh.authorizedKeys.keys = [
-      ''restrict,command="${desktopSshProxy}" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICWue8yfSQOLcpmyp/M3+0xGdB4ci7xnhA6ZUXeGFW1/ desktop-wake-proxy''
-    ];
   };
 
   # Which user the system.defaults and activation scripts apply to.
@@ -70,9 +41,6 @@ in
   # Léon — the same Neovim configuration the NixOS hosts get from modules/sway.nix
   environment.systemPackages = [
     nvim.packages.aarch64-darwin.default
-    (pkgs.writeShellScriptBin "wake-desktop" ''
-      exec ${pkgs.wakeonlan}/bin/wakeonlan -i 10.42.0.255 a8:a1:59:19:d8:53
-    '')
   ];
 
   # Home Manager configuration

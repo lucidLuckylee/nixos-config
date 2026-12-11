@@ -49,6 +49,10 @@
       nixosConfigurations = {
         nixos = mkNixos "nixos";
         desktop = mkNixos "desktop";
+        # Raspberry Pi 3: headless gateway, none of the desktop modules.
+        pi = nixpkgs.lib.nixosSystem {
+          modules = [ ./machines/pi/configuration.nix ];
+        };
       };
 
       # Mac configuration (Apple Silicon)

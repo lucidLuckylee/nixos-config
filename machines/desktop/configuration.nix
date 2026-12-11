@@ -43,6 +43,7 @@
   # Private key is encrypted in pass under ssh/desktop.
   users.users.lucy.openssh.authorizedKeys.keys = [
     "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICWue8yfSQOLcpmyp/M3+0xGdB4ci7xnhA6ZUXeGFW1/ lucy desktop access"
+    "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILem+0m13jvAxhNTDUsv7XGxWcjYic68CSoLwEYSIVjL phone (Termius)"
   ];
 
   # ── NVIDIA GPU ────────────────────────────────────────────────────

@@ -9,6 +9,11 @@ let
 
   isDarwin = pkgs.stdenv.hostPlatform.isDarwin;
 
+  # The Pi's SSH host key, pinned: it was generated before the Pi was flashed.
+  piKnownHosts = toString (pkgs.writeText "desktop-wake-known-hosts" ''
+    desktop-wake-pi ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIM321wCa4cv1wheKRAUp4EftzjGKepWrGX0uwRpmu3KL
+  '');
+
   # One opaque dot per transparent tile, using the shared raster pitch.
   inherit (theme) dotGap;
   dotTile = pkgs.runCommand "raster-dot-${toString dotGap}.png"
@@ -418,8 +423,8 @@ in {
     debug = false
   '';
 
-  # Prefer the Mac's LAN address at home/on the VPN; otherwise use its
-  # public port forward. Both routes verify the same pinned Mac host key.
+  # Prefer the Pi's LAN address at home/on the VPN; otherwise use its
+  # public port forward. Both routes verify the same pinned Pi host key.
   home.file.".local/bin/desktop-ssh-proxy" = {
     executable = true;
     text = ''
@@ -439,7 +444,7 @@ in {
     enableDefaultConfig = false;
     settings = {
       "Desktop" = {
-        # Reached over the Mac's cable; see desktopSshProxy in machines/mac.
+        # Reached over the Pi's cable; see desktopSshProxy in machines/pi.
         HostName = "10.42.0.2";
         Port = 22;
         User = "lucy";
@@ -450,16 +455,14 @@ in {
       "DesktopWake" = {
         HostName = "home.munchy.gay";
         Port = 2223;
-        User = "lee";
+        User = "lucy";
         IdentityFile = "~/.ssh/desktop_ed25519";
         IdentitiesOnly = true;
         RequestTTY = "no";
         ConnectTimeout = 10;
-        HostKeyAlias = "desktop-wake-mac";
+        HostKeyAlias = "desktop-wake-pi";
         StrictHostKeyChecking = "yes";
-        UserKnownHostsFile = toString (pkgs.writeText "desktop-wake-known-hosts" ''
-          desktop-wake-mac ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDu2uN52fnfRHaVsX03qMXg0PCZYx8U/KX7cB+hInR5+
-        '');
+        UserKnownHostsFile = piKnownHosts;
       };
       "ZeroSync" = {
         HostName = "168.119.139.152";
@@ -469,8 +472,15 @@ in {
         HostName = "89.167.40.38";
         User = "root";
       };
-      "Mac" = {
+      "Pi" = {
         HostName = "192.168.1.190";
+        User = "lucy";
+        HostKeyAlias = "desktop-wake-pi";
+        StrictHostKeyChecking = "yes";
+        UserKnownHostsFile = piKnownHosts;
+      };
+      "Mac" = {
+        HostName = "192.168.1.191";
         User = "lee";
         RequestTTY = "yes";
       };
