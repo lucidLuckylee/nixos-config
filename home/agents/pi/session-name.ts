@@ -37,7 +37,6 @@ export default function (pi: ExtensionAPI) {
 			}
 		}
 	};
-	pi.on("session_start", async (_event, ctx) => restore(ctx));
 	pi.on("session_tree", async (_event, ctx) => restore(ctx));
 
 	const rename = async (ctx: ExtensionContext, prompts: string[]) => {
@@ -46,16 +45,16 @@ export default function (pi: ExtensionAPI) {
 		const small = ctx.modelRegistry.find(current.provider, SMALL_MODEL);
 		const model = small && ctx.modelRegistry.hasConfiguredAuth(small) ? small : current;
 
-		// The first two prompts say what the session set out to do, the last
-		// ones where it is now.
-		const shown = prompts.length > 8 ? [...prompts.slice(0, 2), "…", ...prompts.slice(-6)] : prompts;
+		// The first prompts say what the session set out to do, the last ones
+		// where it is now; a long session's middle is left out.
+		const shown = prompts.length > 30 ? [...prompts.slice(0, 4), "…", ...prompts.slice(-24)] : prompts;
 		// streamSimple without a reasoning level turns thinking off, which would
 		// otherwise use up the few tokens before any name is written.
 		const stream = ctx.modelRegistry.streamSimple(
 			model,
 			{
 				systemPrompt:
-					"You name coding-agent sessions so their user can tell them apart in a list. Reply with the name only: two to five words, no quotes, no full stop, sentence case. Name the subject of the work, not the latest request.",
+					"You name coding-agent sessions so their user can tell them apart in a list. Reply with the name only: two to five words, no quotes, no full stop, sentence case. Name what the session as a whole is about, not the latest request; greetings and one-word prompts say nothing about it.",
 				messages: [
 					{
 						role: "user",
@@ -88,24 +87,34 @@ export default function (pi: ExtensionAPI) {
 		if (name !== pi.getSessionName()) pi.setSessionName(name);
 	};
 
-	pi.on("before_agent_start", async (event, ctx) => {
-		if (ctx.mode !== "tui" || event.messageType !== "user" || !event.prompt?.trim()) return;
+	const consider = (ctx: ExtensionContext, prompts: string[]) => {
 		// A name that is not the one given here was set by the user.
 		const name = pi.getSessionName();
-		if (name && name !== given?.name) return;
-		const prompts = userPrompts(ctx);
-		if (prompts.at(-1) !== event.prompt.trim()) prompts.push(event.prompt.trim());
+		if (ctx.mode !== "tui" || (name && name !== given?.name)) return;
 		// Early prompts say most about a session, so the name is looked at again
 		// at the second and the fourth, and after that every few.
 		const due = !given ? 1 : given.prompts < RENAME_EVERY ? given.prompts * 2 : given.prompts + RENAME_EVERY;
 		if (naming || prompts.length < due) return;
-		// Not awaited: the run does not wait for its name, and after a failed
-		// call the next prompt tries again.
+		// Not awaited: nothing waits for the name, and after a failed call the
+		// next prompt tries again.
 		naming = true;
 		void rename(ctx, prompts)
 			.catch((error) => ctx.ui.notify(`Session name: ${error instanceof Error ? error.message : error}`, "warning"))
 			.finally(() => {
 				naming = false;
 			});
+	};
+
+	// A session opened without a name gets one right away.
+	pi.on("session_start", async (_event, ctx) => {
+		restore(ctx);
+		consider(ctx, userPrompts(ctx));
+	});
+
+	pi.on("before_agent_start", async (event, ctx) => {
+		if (event.messageType !== "user" || !event.prompt?.trim()) return;
+		const prompts = userPrompts(ctx);
+		if (prompts.at(-1) !== event.prompt.trim()) prompts.push(event.prompt.trim());
+		consider(ctx, prompts);
 	});
 }
