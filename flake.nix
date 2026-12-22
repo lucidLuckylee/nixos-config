@@ -17,7 +17,7 @@
     fenix.url = "github:nix-community/fenix";
     fenix.inputs.nixpkgs.follows = "nixpkgs";
 
-    # Track claude-code independently of the system package pin.
+    # Track the coding agent CLIs independently of the system package pin.
     nixpkgs-cli.url = "github:NixOS/nixpkgs/master";
   };
 
@@ -31,7 +31,7 @@
               inherit (prev.stdenv.hostPlatform) system;
               config.allowUnfree = true;
             };
-        in { inherit (fresh) claude-code; };
+        in { inherit (fresh) codex claude-code pi-coding-agent; };
 
       sharedModule = {
         _module.args = { inherit nvim; };

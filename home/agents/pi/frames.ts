@@ -1,0 +1,305 @@
+// Rounded line boxes instead of rules and filled panels: around the editor,
+// in its thinking-level colour, around each of the user's messages and around
+// `!` commands. The theme leaves the panel backgrounds empty, so the boxes are
+// all there is. Pi's footer moves into the editor box's edges: the model on
+// the top one; the folder, the usage and a context meter on the bottom one.
+import {
+	BashExecutionComponent,
+	CustomEditor,
+	type ExtensionAPI,
+	type ExtensionContext,
+	type KeybindingsManager,
+	type ReadonlyFooterDataProvider,
+	type Theme,
+	UserMessageComponent,
+} from "@earendil-works/pi-coding-agent";
+import {
+	type EditorTheme,
+	sliceByColumn,
+	type TUI,
+	type TuiMouseEvent,
+	truncateToWidth,
+	visibleWidth,
+} from "@earendil-works/pi-tui";
+
+type Paint = (text: string) => string;
+
+// What the editor box carries on its edges. Both are for the inner width.
+interface Edges {
+	// A label for the right end of the top edge.
+	top(paint: Paint): string;
+	// The whole bottom edge.
+	bottom(width: number, paint: Paint): string;
+}
+
+// The editor draws its two rules a little narrower and gets corners and sides.
+class FramedEditor extends CustomEditor {
+	private bottom = "";
+
+	constructor(
+		tui: TUI,
+		theme: EditorTheme,
+		keybindings: KeybindingsManager,
+		private readonly edges: Edges,
+	) {
+		super(tui, theme, keybindings, { embedWorkingStatus: true });
+	}
+
+	// Text needs a cell of room from the box's sides.
+	setPaddingX(padding: number) {
+		super.setPaddingX(Math.max(1, padding));
+	}
+
+	// The rules keep Pi's scroll marks while the text is scrolled, and the
+	// working status on the left of the top one.
+	protected renderTopBorder(width: number, hiddenLineCount: number): string {
+		const line = super.renderTopBorder(width, hiddenLineCount);
+		const paint: Paint = (text) => this.borderColor(text);
+		const label = this.edges.top(paint);
+		const start = width - visibleWidth(label) - 3;
+		if (hiddenLineCount > 0 || start < 30) return line;
+		return `${sliceByColumn(line, 0, start)} ${label} ${paint("─")}`;
+	}
+
+	protected renderBottomBorder(width: number, hiddenLineCount: number): string {
+		this.bottom =
+			hiddenLineCount > 0
+				? super.renderBottomBorder(width, hiddenLineCount)
+				: this.edges.bottom(width, (text) => this.borderColor(text));
+		return this.bottom;
+	}
+
+	render(width: number): string[] {
+		const lines = super.render(Math.max(1, width - 2));
+		// The autocomplete list comes after the bottom rule and stays outside.
+		const end = lines.lastIndexOf(this.bottom);
+		const edge = (text: string) => this.borderColor(text);
+		return lines.map((line, i) => {
+			if (i === 0) return edge("╭") + line + edge("╮");
+			if (i < end) return edge("│") + line + edge("│");
+			if (i === end) return edge("╰") + line + edge("╯");
+			return ` ${line} `;
+		});
+	}
+
+	handleMouse(event: TuiMouseEvent) {
+		return super.handleMouse({ ...event, x: event.x - 1, width: event.width - 2 });
+	}
+}
+
+// 1234 -> 1.2k, 28400000 -> 28M, as in Pi's footer.
+function compact(count: number): string {
+	if (count < 1000) return String(count);
+	if (count < 10000) return `${(count / 1000).toFixed(1)}k`;
+	if (count < 1000000) return `${Math.round(count / 1000)}k`;
+	if (count < 10000000) return `${(count / 1000000).toFixed(1)}M`;
+	return `${Math.round(count / 1000000)}M`;
+}
+
+// A level meter on the line itself (after interior.dev's Segment Meter): a
+// segment's colour comes from where it sits, cyan, then amber from 70 % and
+// red from 90 %, and what is still free is dashed instead of empty.
+function meter(percent: number, segments: number, theme: Theme): string {
+	const filled = Math.min(segments, Math.max(percent > 0 ? 1 : 0, Math.round((percent / 100) * segments)));
+	return Array.from({ length: segments }, (_, i) => {
+		if (i >= filled) return theme.fg("border", "╌");
+		const share = (i + 1) / segments;
+		return theme.fg(share > 0.9 ? "error" : share > 0.7 ? "warning" : "accent", "━");
+	}).join("");
+}
+
+// "─ left ─ left ────── right ─ right ─": labels sit in gaps of the rule. When
+// they do not all fit, the ones named first in `dropOrder` go first.
+function ruleWithLabels(
+	width: number,
+	left: Record<string, string>,
+	right: Record<string, string>,
+	dropOrder: string[],
+	paint: Paint,
+): string {
+	const build = (skip: Set<string>) => {
+		const labels = (group: Record<string, string>) =>
+			Object.entries(group)
+				.filter(([name, label]) => label && !skip.has(name))
+				.map(([, label]) => ` ${label} `);
+		const [start, end] = [labels(left).join(paint("─")), labels(right).join(paint("─"))];
+		return { start, end, room: width - 2 - visibleWidth(start) - visibleWidth(end) };
+	};
+	const skip = new Set<string>();
+	let line = build(skip);
+	for (const name of dropOrder) {
+		if (line.room >= 1) break;
+		skip.add(name);
+		line = build(skip);
+	}
+	return paint("─") + line.start + paint("─".repeat(Math.max(0, line.room))) + line.end + paint("─");
+}
+
+// Pi's footer, as labels for the editor's edges.
+function footerEdges(pi: ExtensionAPI, ctx: ExtensionContext, tui: TUI, branch: () => string | null): Edges {
+	const theme = () => ctx.ui.theme;
+	const dim = (text: string) => theme().fg("dim", text);
+
+	// Summing the usage scans the whole session, and this runs every frame.
+	let totals = { leaf: "", input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0, hit: undefined as number | undefined };
+	const usage = () => {
+		const leaf = `${ctx.sessionManager.getSessionId()}:${ctx.sessionManager.getLeafId()}`;
+		if (leaf === totals.leaf) return totals;
+		totals = { leaf, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0, hit: undefined };
+		for (const entry of ctx.sessionManager.getEntries() as any[]) {
+			const assistant = entry.type === "message" && entry.message.role === "assistant";
+			const used = entry.type === "message" ? entry.message.usage : entry.usage;
+			if (!used || (entry.type === "message" && !assistant && entry.message.role !== "toolResult")) continue;
+			totals.input += used.input ?? 0;
+			totals.output += used.output ?? 0;
+			totals.cacheRead += used.cacheRead ?? 0;
+			totals.cacheWrite += used.cacheWrite ?? 0;
+			totals.cost += used.cost?.total ?? 0;
+			const prompt = (used.input ?? 0) + (used.cacheRead ?? 0) + (used.cacheWrite ?? 0);
+			if (assistant) totals.hit = prompt > 0 ? (used.cacheRead / prompt) * 100 : undefined;
+		}
+		return totals;
+	};
+
+	// A figure that just changed is lit for a moment (after interior.dev's
+	// Value Flash): never on first paint, and once, not in a loop.
+	const seen = new Map<string, { text: string; until: number }>();
+	const lit = (name: string, text: string) => {
+		const last = seen.get(name);
+		const until = last && last.text !== text ? Date.now() + 900 : (last?.until ?? 0);
+		if (last && last.text !== text) setTimeout(() => tui.requestRender(), 950);
+		seen.set(name, { text, until });
+		return Date.now() < until ? theme().fg("accent", text) : dim(text);
+	};
+
+	return {
+		top(paint) {
+			const model = ctx.model;
+			if (!model) return dim("no model");
+			if (!model.reasoning) return dim(model.id);
+			const level = pi.getThinkingLevel();
+			return `${dim(`${model.id} ·`)} ${paint(level === "off" ? "thinking off" : level)}`;
+		},
+
+		bottom(width, paint) {
+			const home = process.env.HOME ?? "";
+			const cwd = home && ctx.cwd.startsWith(home) ? `~${ctx.cwd.slice(home.length)}` : ctx.cwd;
+			const name = pi.getSessionName();
+			const place = `${cwd}${branch() ? ` (${branch()})` : ""}${name ? ` • ${name}` : ""}`;
+
+			const used = usage();
+			const tokens = [
+				used.input && `↑${compact(used.input)}`,
+				used.output && `↓${compact(used.output)}`,
+				used.cacheRead && `R${compact(used.cacheRead)}`,
+				used.cacheWrite && `W${compact(used.cacheWrite)}`,
+				used.hit !== undefined && `CH${used.hit.toFixed(1)}%`,
+			].filter(Boolean);
+
+			const context = ctx.getContextUsage();
+			const window = context?.contextWindow ?? ctx.model?.contextWindow ?? 0;
+			const percent = context?.percent ?? undefined;
+			const tone = percent === undefined || percent <= 70 ? "dim" : percent > 90 ? "error" : "warning";
+			const auto = pi.getSettings().compaction?.enabled === false ? "" : " (auto)";
+			const level = `${percent === undefined ? "?" : `${percent.toFixed(1)}%`}/${compact(window)}${auto}`;
+
+			return ruleWithLabels(
+				width,
+				{ place: dim(truncateToWidth(place, Math.max(10, Math.floor(width / 3)), "…")) },
+				{
+					tokens: tokens.length ? dim(tokens.join(" ")) : "",
+					cost: used.cost ? lit("cost", `$${used.cost.toFixed(3)}`) : "",
+					context: `${meter(percent ?? 0, 16, theme())} ${tone === "dim" ? lit("context", level) : theme().fg(tone, level)}`,
+				},
+				["tokens", "place", "cost"],
+				paint,
+			);
+		},
+	};
+}
+
+// Pi has no hook for how these are drawn, so their render is replaced: the
+// lines come out two cells narrower, and the line at `top` and the last one,
+// both without text, become the box's top and bottom. Any other shape than
+// the one expected is left as Pi drew it.
+const zoneMarks = /^(?:\x1b\]133;[A-C]\x07)*/;
+const plain = (line: string) => line.replace(zoneMarks, "").replace(/\x1b\[[0-9;]*m/g, "");
+const original = Symbol.for("holo.render");
+const framed = new WeakMap<readonly string[], string[]>();
+
+function frameRender(
+	proto: any,
+	shape: (self: any, lines: readonly string[]) => { top: number; paint: (text: string) => string } | undefined,
+) {
+	proto[original] ??= proto.render;
+	proto.render = function (width: number): readonly string[] {
+		const lines: readonly string[] = proto[original].call(this, Math.max(1, width - 2));
+		const known = framed.get(lines);
+		if (known) return known;
+		const found = lines.length >= 3 ? shape(this, lines) : undefined;
+		if (!found) return proto[original].call(this, width);
+		const { top, paint } = found;
+		const edge = "─".repeat(Math.max(0, width - 2));
+		const boxed = lines.map((line, i) => {
+			if (i < top) return line;
+			// The terminal's prompt-zone marks stay at the start of their line.
+			const marks = zoneMarks.exec(line)![0];
+			if (i === top) return marks + paint(`╭${edge}╮`);
+			if (i === lines.length - 1) return marks + paint(`╰${edge}╯`);
+			return paint("│") + truncateToWidth(line, width - 2, "", true) + paint("│");
+		});
+		framed.set(lines, boxed);
+		return boxed;
+	};
+}
+
+const blank = (line: string) => plain(line).trim() === "";
+const rule = (line: string) => /^─+$/.test(plain(line));
+
+export default function (pi: ExtensionAPI) {
+	pi.on("session_start", (_event, ctx) => {
+		if (ctx.mode !== "tui") return;
+		// The footer's two lines are on the editor's edges now; what other
+		// extensions report as their status keeps its line below.
+		let footer: ReadonlyFooterDataProvider | undefined;
+		ctx.ui.setFooter((tui, _theme, data) => {
+			footer = data;
+			const stop = data.onBranchChange(() => tui.requestRender());
+			return {
+				render: (width: number) => {
+					const statuses = [...data.getExtensionStatuses()].sort(([a], [b]) => a.localeCompare(b));
+					return statuses.length ? [truncateToWidth(statuses.map(([, text]) => text).join(" "), width)] : [];
+				},
+				invalidate() {},
+				dispose: stop,
+			};
+		});
+		ctx.ui.setEditorComponent(
+			(tui, theme, keybindings) =>
+				new FramedEditor(tui, theme, keybindings, footerEdges(pi, ctx, tui, () => footer?.getGitBranch() ?? null)),
+		);
+		// A turning arc, not dots, says that Pi is working.
+		ctx.ui.setWorkingIndicator({
+			frames: ["◜", "◝", "◞", "◟"].map((frame) => ctx.ui.theme.fg("accent", frame)),
+			intervalMs: 110,
+		});
+		// A user message is padded with a blank line above and below.
+		frameRender(UserMessageComponent.prototype, (_self, lines) =>
+			blank(lines[0]) && blank(lines.at(-1)!)
+				? { top: 0, paint: (text) => ctx.ui.theme.fg("border", text) }
+				: undefined,
+		);
+		// A `!` command sits between two rules, below a blank line.
+		frameRender(BashExecutionComponent.prototype, (self, lines) =>
+			rule(lines[1]) && rule(lines.at(-1)!)
+				? { top: 1, paint: (text) => ctx.ui.theme.fg(self.colorKey, text) }
+				: undefined,
+		);
+	});
+
+	pi.on("session_shutdown", () => {
+		for (const { prototype } of [UserMessageComponent, BashExecutionComponent] as any[]) {
+			if (prototype[original]) prototype.render = prototype[original];
+		}
+	});
+}

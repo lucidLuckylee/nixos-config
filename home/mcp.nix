@@ -1,5 +1,6 @@
-# MCP server definitions for Claude. Activation merges them into a writable
-# file so application state survives; Claude's own settings live in agents.nix.
+# MCP server definitions shared by Claude, Codex and Pi. Activation merges
+# them into writable files where the agent keeps other state there; the
+# agents' own settings live in agents.nix.
 { pkgs, lib, config, ... }:
 let
   npx = "${pkgs.nodejs}/bin/npx";
@@ -39,7 +40,7 @@ let
     exec ${npx} -y @modelcontextprotocol/server-github
   '';
 
-  # ── MCP Servers (merged into ~/.claude.json) ──────────────────────
+  # ── MCP Servers (for ~/.claude.json, ~/.codex/config.toml, ~/.pi/agent/mcp.json) ──
   mcpServers = {
     # Rust: cargo check/build/test/clippy/fmt
     "rust-mcp-server" = {
@@ -130,6 +131,19 @@ in {
       command = "${browserDelegate}/bin/mac-browser-mcp";
       args = [];
     };
+  };
+
+  # Codex gets the same servers, with time for npx to download them before
+  # the MCP initialize response.
+  programs.codex.settings = {
+    mcp_optional_startup_grace_ms = 10000;
+    mcp_servers =
+      lib.mapAttrs (_: s: s // { startup_timeout_sec = 60; }) mcpServers;
+  };
+
+  # Pi reads the same format as Claude; its file holds nothing else.
+  home.file.".pi/agent/mcp.json" = lib.mkIf config.programs.pi-coding-agent.enable {
+    text = builtins.toJSON { inherit mcpServers; };
   };
 
   # MCP servers — merged into ~/.claude.json (preserves dynamic state)
