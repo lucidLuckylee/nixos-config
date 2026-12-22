@@ -1,25 +1,40 @@
 // Rounded line boxes instead of rules and filled panels: around the editor,
 // in its thinking-level colour, around each of the user's messages and around
-// `!` commands. The theme leaves the panel backgrounds empty, so the boxes are
-// all there is. Pi's footer moves into the editor box's edges: the model on
-// the top one; the folder, the usage and a context meter on the bottom one.
+// `!` commands, around Pi's dialogs and around the startup header. The theme
+// leaves the panel backgrounds empty, so the boxes are all there is. Pi's
+// footer moves into the editor box's edges: the model on the top one; the
+// folder, the usage and a context meter on the bottom one.
 import {
 	BashExecutionComponent,
 	CustomEditor,
 	type ExtensionAPI,
 	type ExtensionContext,
+	ExtensionEditorComponent,
+	ExtensionInputComponent,
+	ExtensionSelectorComponent,
 	type KeybindingsManager,
+	keyHint,
+	keyText,
+	LoginDialogComponent,
+	OAuthSelectorComponent,
 	type ReadonlyFooterDataProvider,
+	rawKeyHint,
+	SessionSelectorComponent,
 	type Theme,
+	TreeSelectorComponent,
 	UserMessageComponent,
+	VERSION,
 } from "@earendil-works/pi-coding-agent";
 import {
+	type Component,
+	Container,
 	type EditorTheme,
 	sliceByColumn,
 	type TUI,
 	type TuiMouseEvent,
 	truncateToWidth,
 	visibleWidth,
+	wrapTextWithAnsi,
 } from "@earendil-works/pi-tui";
 
 type Paint = (text: string) => string;
@@ -218,6 +233,87 @@ function footerEdges(pi: ExtensionAPI, ctx: ExtensionContext, tui: TUI, branch: 
 	};
 }
 
+// Pi's startup header as a box: the version on the top edge and the main keys
+// inside. Ctrl+O lists all keys, as it does in Pi's own header; the list is
+// Pi's, with the key of task-tree.ts added.
+function startupHeader(theme: () => Theme): Component & { setExpanded(expanded: boolean): void } {
+	const brief = () => [
+		keyHint("app.interrupt", "interrupt"),
+		rawKeyHint(`${keyText("app.clear")}/${keyText("app.exit")}`, "clear/exit"),
+		rawKeyHint("/", "commands"),
+		rawKeyHint("!", "bash"),
+		rawKeyHint("alt+o", "steps"),
+	];
+	const full = () => [
+		keyHint("app.interrupt", "to interrupt"),
+		keyHint("app.clear", "to clear"),
+		rawKeyHint(`${keyText("app.clear")} twice`, "to exit"),
+		keyHint("app.exit", "to exit (empty)"),
+		keyHint("app.suspend", "to suspend"),
+		keyHint("tui.editor.deleteToLineEnd", "to delete to end"),
+		keyHint("app.thinking.cycle", "to cycle thinking level"),
+		rawKeyHint(`${keyText("app.model.cycleForward")}/${keyText("app.model.cycleBackward")}`, "to cycle models"),
+		keyHint("app.model.select", "to select model"),
+		rawKeyHint("alt+o", "to list tool steps"),
+		keyHint("app.tools.expand", "to expand tools"),
+		keyHint("app.thinking.toggle", "to expand thinking"),
+		keyHint("app.editor.external", "for external editor"),
+		rawKeyHint("/", "for commands"),
+		rawKeyHint("!", "to run bash"),
+		rawKeyHint("!!", "to run bash (no context)"),
+		keyHint("app.message.followUp", "to queue follow-up"),
+		keyHint("app.message.dequeue", "to edit all queued messages"),
+		keyHint("app.clipboard.pasteImage", "to paste images or text"),
+		rawKeyHint("drop files", "to attach"),
+	];
+	const about = "Pi can explain its own features and look up its docs. Ask it how to use or extend Pi.";
+
+	// Filled column by column, as wide as the widest cell.
+	const columns = (cells: string[], width: number) => {
+		const wide = Math.max(...cells.map((cell) => visibleWidth(cell))) + 3;
+		const count = Math.max(1, Math.floor((width + 3) / wide));
+		const rows = Math.ceil(cells.length / count);
+		return Array.from({ length: rows }, (_, row) =>
+			Array.from({ length: count }, (_, column) => cells[column * rows + row] ?? "")
+				.map((cell) => cell + " ".repeat(wide - visibleWidth(cell)))
+				.join("")
+				.trimEnd(),
+		);
+	};
+
+	let expanded = false;
+	let rendered: string[] = [];
+	return {
+		setExpanded(value) {
+			expanded = value;
+		},
+		render(width) {
+			const inner = Math.max(1, width - 4);
+			const paint: Paint = (text) => theme().fg("border", text);
+			const dim = (text: string) => theme().fg("dim", text);
+			const body = expanded
+				? [...columns(full(), inner), "", ...wrapTextWithAnsi(dim(about), inner)]
+				: wrapTextWithAnsi(brief().join(theme().fg("muted", " · ")), inner);
+			const edge = ruleWithLabels(
+				width - 2,
+				{ name: `${theme().fg("accent", theme().bold("pi"))} ${dim(`v${VERSION}`)}` },
+				{ more: keyHint("app.tools.expand", expanded ? "less" : "more") },
+				["more"],
+				paint,
+			);
+			const lines = [
+				paint("╭") + edge + paint("╮"),
+				...body.map((line) => `${paint("│")} ${truncateToWidth(line, inner, "…", true)} ${paint("│")}`),
+				paint(`╰${"─".repeat(Math.max(0, width - 2))}╯`),
+			];
+			// The same array back while the lines are the same ones.
+			if (lines.length !== rendered.length || lines.some((line, i) => line !== rendered[i])) rendered = lines;
+			return rendered;
+		},
+		invalidate() {},
+	};
+}
+
 // Pi has no hook for how these are drawn, so their render is replaced: the
 // lines come out two cells narrower, and the line at `top` and the last one,
 // both without text, become the box's top and bottom. Any other shape than
@@ -256,7 +352,99 @@ function frameRender(
 const blank = (line: string) => plain(line).trim() === "";
 const rule = (line: string) => /^─+$/.test(plain(line));
 
+// The dialogs whose first line of text is their title.
+const titled = [
+	ExtensionSelectorComponent,
+	ExtensionInputComponent,
+	ExtensionEditorComponent,
+	SessionSelectorComponent,
+	TreeSelectorComponent,
+	OAuthSelectorComponent,
+	LoginDialogComponent,
+];
+
+// Pi shows its dialogs (/settings, /model, /resume, what extensions ask) in
+// the editor's place, between two rules. They have no hook either, so the
+// container that holds the editor gets a render of its own: what is drawn
+// from a rule down to a rule on the last line becomes a box, with the title
+// and what stands at the right of the title's line on the top edge and the
+// blank lines at both ends left out. The editor and anything of another shape
+// are drawn as they are.
+function frameDialogs(slot: Container, theme: () => Theme) {
+	const { render, handleMouse } = Container.prototype;
+	type Box = { boxed: string[]; rows: number[]; height: number };
+	const boxes = new WeakMap<readonly string[], Box>();
+	const unframed = new WeakSet<Component>();
+	let shown: Box | undefined;
+
+	const box = (dialog: Component, lines: readonly string[], width: number): Box | undefined => {
+		const inner = width - 4;
+		const top = lines.findIndex(rule);
+		let last = lines.length - 1;
+		if (top < 0 || top === last || !rule(lines[last])) return undefined;
+		const paint: Paint = (text) => theme().fg("borderAccent", text);
+
+		let first = top + 1;
+		while (first < last && blank(lines[first])) first++;
+		let edge = paint("─".repeat(width - 2));
+		const text = plain(lines[first]);
+		// What is set against the right end of the title's line.
+		const flush = visibleWidth(text) === inner && !text.endsWith(" ");
+		const [, aside = ""] = (flush && /\S\s{2,}(\S.*)$/.exec(text)) || [];
+		const title = text.slice(0, text.length - aside.length).trim();
+		if (titled.some((kind) => dialog instanceof kind) && first < last && visibleWidth(title) + 6 <= width) {
+			const right = visibleWidth(aside);
+			edge = ruleWithLabels(
+				width - 2,
+				{ title: theme().fg("accent", theme().bold(title)) },
+				{ aside: right ? sliceByColumn(lines[first], inner - right, right, true) : "" },
+				["aside"],
+				paint,
+			);
+			first++;
+			// A rule below nothing but the title would double the edge.
+			while (first < last && (blank(lines[first]) || rule(lines[first]))) first++;
+		}
+		while (last > first && blank(lines[last - 1])) last--;
+
+		// `rows` says which of Pi's lines a line of the box shows, for the mouse.
+		const rows = [...Array.from({ length: top }, (_, i) => i), -1];
+		const boxed = [...lines.slice(0, top).map((line) => `  ${line}`), paint("╭") + edge + paint("╮")];
+		for (let i = first; i < last; i++) {
+			rows.push(i);
+			boxed.push(
+				rule(lines[i])
+					? paint(`├${"─".repeat(width - 2)}┤`)
+					: `${paint("│")} ${lines[i]}${" ".repeat(Math.max(0, inner - visibleWidth(lines[i])))} ${paint("│")}`,
+			);
+		}
+		boxed.push(paint(`╰${"─".repeat(width - 2)}╯`));
+		return { boxed, rows, height: lines.length };
+	};
+
+	slot.render = (width) => {
+		const dialog = slot.children[0];
+		shown = undefined;
+		if (width < 12 || slot.children.length !== 1 || dialog instanceof CustomEditor || unframed.has(dialog)) {
+			return render.call(slot, width);
+		}
+		const lines = render.call(slot, width - 4);
+		shown = boxes.get(lines) ?? box(dialog, lines, width);
+		if (shown) boxes.set(lines, shown);
+		else unframed.add(dialog);
+		return shown?.boxed ?? render.call(slot, width);
+	};
+	slot.handleMouse = (event) => {
+		if (!shown) return handleMouse.call(slot, event);
+		const [x, y, width] = [event.x - 2, shown.rows[event.y] ?? -1, event.width - 4];
+		if (x < 0 || x >= width || y < 0) return undefined;
+		return handleMouse.call(slot, { ...event, x, y, width, height: shown.height });
+	};
+}
+
 export default function (pi: ExtensionAPI) {
+	let slot: Container | undefined;
+
 	pi.on("session_start", (_event, ctx) => {
 		if (ctx.mode !== "tui") return;
 		// The footer's two lines are on the editor's edges now; what other
@@ -274,10 +462,19 @@ export default function (pi: ExtensionAPI) {
 				dispose: stop,
 			};
 		});
-		ctx.ui.setEditorComponent(
-			(tui, theme, keybindings) =>
-				new FramedEditor(tui, theme, keybindings, footerEdges(pi, ctx, tui, () => footer?.getGitBranch() ?? null)),
+		let ui: TUI | undefined;
+		let editor: FramedEditor | undefined;
+		ctx.ui.setEditorComponent((tui, theme, keybindings) => {
+			ui = tui;
+			editor = new FramedEditor(tui, theme, keybindings, footerEdges(pi, ctx, tui, () => footer?.getGitBranch() ?? null));
+			return editor;
+		});
+		// The editor is in place now, in the container the dialogs are shown in.
+		slot = ui?.children.find(
+			(child): child is Container => child instanceof Container && child.children.includes(editor!),
 		);
+		if (slot) frameDialogs(slot, () => ctx.ui.theme);
+		if (pi.getSettings().quietStartup !== true) ctx.ui.setHeader(() => startupHeader(() => ctx.ui.theme));
 		// A turning arc, not dots, says that Pi is working.
 		ctx.ui.setWorkingIndicator({
 			frames: ["◜", "◝", "◞", "◟"].map((frame) => ctx.ui.theme.fg("accent", frame)),
@@ -300,6 +497,10 @@ export default function (pi: ExtensionAPI) {
 	pi.on("session_shutdown", () => {
 		for (const { prototype } of [UserMessageComponent, BashExecutionComponent] as any[]) {
 			if (prototype[original]) prototype.render = prototype[original];
+		}
+		if (slot) {
+			delete (slot as Partial<Container>).render;
+			delete (slot as Partial<Container>).handleMouse;
 		}
 	});
 }

@@ -1,8 +1,9 @@
 // Keeps the transcript short: the tool calls up to the next task or message
 // fold into one "▸ 5 steps" summary, and thinking is hidden. A click on the
-// summary lists the steps, a click on a step (or Ctrl+O for all) brings back
-// Pi's full rendering. The task list itself is a one-line stepper pinned to
-// the top; a click drops it down in full.
+// summary lists the steps (Alt+O does it for every summary), a click on a step
+// (or Ctrl+O for all) brings back Pi's full rendering. The task list itself is
+// a one-line stepper in a row of its own at the top; a click drops it down in
+// full.
 import { homedir } from "node:os";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { StringEnum } from "@earendil-works/pi-ai";
@@ -12,7 +13,18 @@ import {
 	formatReadLineRange,
 	type Theme,
 } from "@earendil-works/pi-coding-agent";
-import { type Component, Container, Text, type TUI, type TuiMouseEvent, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
+import {
+	type Component,
+	Container,
+	isViewportTUI,
+	ScrollView,
+	Text,
+	type TUI,
+	type TuiMouseEvent,
+	truncateToWidth,
+	VStack,
+	visibleWidth,
+} from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 
 interface Task {
@@ -39,6 +51,8 @@ function toolSummary(toolName: string, args: any, theme: Theme): string {
 		case "edit":
 		case "write":
 			return `${title(toolName)} ${theme.fg("muted", path)}`;
+		case "web_search":
+			return `${title("search")} ${theme.fg("muted", firstLine(args?.query))}`;
 		case "codemode":
 			return `${title("codemode")} ${theme.fg("muted", firstLine(String(args?.code ?? "").replace(/^\/\/ @options.*\n/, "")))}`;
 		default: {
@@ -110,6 +124,15 @@ function taskBar(tasks: Task[], width: number, theme: Theme): string {
 	// A rule up to the count sets the bar off from the transcript below it.
 	const rule = "─".repeat(Math.max(0, width - visibleWidth(line) - count.length - 4));
 	return ` ${line} ${theme.fg("border", rule)} ${theme.fg("muted", count)} `;
+}
+
+// Pi's fullscreen layout is a stack of the transcript and the input dock, and
+// Pi has no public way to put a row above it: the bar is added to that stack.
+// Nothing is returned for any other layout than this one.
+function layoutStack(tui: TUI): VStack | undefined {
+	const root = (tui as any).layoutRoot;
+	const known = root instanceof VStack && (root as any).entries?.[0]?.component instanceof ScrollView;
+	return isViewportTUI(tui) && known ? root : undefined;
 }
 
 // Children in one rounded line box: Pi's full rendering of a call, without a
@@ -198,41 +221,54 @@ const validTasks = (value: unknown): Task[] =>
 
 export default function (pi: ExtensionAPI) {
 	let tasks: Task[] = [];
-	let bar: { tui: TUI; close: () => void } | undefined;
+	let ui: TUI | undefined;
 
-	const showTasks = (ctx: ExtensionContext) => {
-		if (ctx.mode !== "tui") return;
-		if (!tasks.some((task) => task.status !== "done")) {
-			bar?.close();
-			bar = undefined;
-		} else if (bar) {
-			bar.tui.requestRender();
-		} else {
-			let listed = false;
-			void ctx.ui.custom<void>(
-				(tui, theme, _keybindings, done) => {
-					bar = { tui, close: () => done() };
-					return {
-						render: (width) => {
-							if (!listed) return [taskBar(tasks, width, theme)];
-							const lines = tasks.map((task) => taskLine(task, theme));
-							const boxWidth = Math.min(width, Math.max(...lines.map((line) => visibleWidth(line))) + 4);
-							const list = frame(lines, boxWidth, (text) => theme.fg("borderAccent", text));
-							// Padded to the full width, so the transcript does not show beside the box.
-							return [taskBar(tasks, width, theme), ...list.map((line) => line + " ".repeat(width - boxWidth))];
-						},
-						handleMouse: (event) => {
-							if (event.type !== "click" || event.button !== "left") return undefined;
-							listed = !listed;
-							return { handled: true };
-						},
-						invalidate() {},
-					};
-				},
-				{ overlay: true, overlayOptions: { row: 0, col: 0, width: "100%", nonCapturing: true } },
-			);
+	// The bar renders no line, and so takes no row, while no task is open. It
+	// is registered as a widget, which is where it shows (above the editor)
+	// when the row at the top is not to be had.
+	const taskBarWidget = (tui: TUI, theme: Theme): Component & { dispose(): void } => {
+		ui = tui;
+		let dropped = false;
+		let rendered: string[] = [];
+		const bar: Component = {
+			render: (width) => {
+				let lines: string[] = [];
+				if (!tasks.some((task) => task.status !== "done")) {
+					dropped = false;
+				} else if (!dropped) {
+					lines = [taskBar(tasks, width, theme)];
+				} else {
+					const list = tasks.map((task) => taskLine(task, theme));
+					const boxWidth = Math.min(width, Math.max(...list.map((line) => visibleWidth(line))) + 4);
+					lines = [taskBar(tasks, width, theme), ...frame(list, boxWidth, (text) => theme.fg("borderAccent", text))];
+				}
+				if (lines.length !== rendered.length || lines.some((line, i) => line !== rendered[i])) rendered = lines;
+				return rendered;
+			},
+			handleMouse: (event) => {
+				if (event.type !== "click" || event.button !== "left") return undefined;
+				dropped = !dropped;
+				return { handled: true };
+			},
+			invalidate() {},
+		};
+		const stack = layoutStack(tui);
+		if (stack) {
+			stack.children.unshift(bar);
+			(stack as any).entries.unshift({ component: bar, shrink: 0 });
 		}
+		// The stack is not what Pi draws after a switch to the regular mode.
+		const atTop = () => stack !== undefined && (tui as any).layoutRoot === stack;
+		const none: string[] = [];
+		return {
+			render: (width) => (atTop() ? none : bar.render(width)),
+			handleMouse: (event) => (atTop() ? undefined : bar.handleMouse!(event)),
+			invalidate() {},
+			dispose: () => stack?.removeChild(bar),
+		};
 	};
+
+	const showTasks = () => ui?.requestRender();
 
 	// The list lives in the tool results, so it follows /tree and /fork.
 	const restoreTasks = (ctx: ExtensionContext) => {
@@ -242,15 +278,19 @@ export default function (pi: ExtensionAPI) {
 			if (entry.message.toolName !== "tasks") continue;
 			tasks = validTasks((entry.message.details as { tasks?: Task[] } | undefined)?.tasks);
 		}
-		showTasks(ctx);
+		showTasks();
 	};
 
 	// A run is the calls of one task, or the calls between two messages. Its
 	// first call draws the summary for all of them.
 	const steps = new Map<string, Step>();
 	const runs = new Map<string, string[]>();
-	const openRuns = new Set<string>();
 	let currentRun: string[] | undefined;
+	// The steps of a run are listed when Alt+O lists them all, and a click on
+	// the summary turns that around for its run.
+	let allListed = false;
+	const clickedRuns = new Set<string>();
+	const listed = (run: string[]) => allListed !== clickedRuns.has(run[0]);
 
 	// Safe to repeat for the same message while it streams in.
 	const addToRuns = (message: AgentMessage) => {
@@ -285,11 +325,22 @@ export default function (pi: ExtensionAPI) {
 	};
 
 	const toggleRun = (run: string[]) => {
-		if (!openRuns.delete(run[0])) openRuns.add(run[0]);
+		if (!clickedRuns.delete(run[0])) clickedRuns.add(run[0]);
 		return true;
 	};
 	const summaryOf = (run: string[], ids: string[], theme: Theme) =>
-		stepsSummary(ids.flatMap((id) => steps.get(id) ?? []), openRuns.has(run[0]), theme);
+		stepsSummary(ids.flatMap((id) => steps.get(id) ?? []), listed(run), theme);
+
+	// Ctrl+O is Pi's key for every call in full; Alt+O, free in Pi's defaults,
+	// is the level between: every summary with its steps.
+	pi.registerShortcut("alt+o", {
+		description: "List or fold the steps of all tool calls",
+		handler: () => {
+			allListed = !allListed;
+			clickedRuns.clear();
+			ui?.requestRender();
+		},
+	});
 
 	pi.on("message_start", async (event) => addToRuns(event.message));
 	pi.on("message_update", async (event) => addToRuns(event.message));
@@ -299,6 +350,7 @@ export default function (pi: ExtensionAPI) {
 	pi.on("session_start", async (_event, ctx) => {
 		// An empty label makes hidden thinking take no room at all.
 		ctx.ui.setHiddenThinkingLabel("");
+		if (ctx.mode === "tui") ctx.ui.setWidget("tasks", taskBarWidget);
 		restoreTasks(ctx);
 		restoreRuns(ctx);
 	});
@@ -327,9 +379,9 @@ export default function (pi: ExtensionAPI) {
 		}),
 		renderShell: "self",
 
-		async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
+		async execute(_toolCallId, params) {
 			tasks = params.tasks;
-			showTasks(ctx);
+			showTasks();
 			return { content: [{ type: "text", text: "Task list updated" }], details: { tasks } };
 		},
 
@@ -384,7 +436,7 @@ export default function (pi: ExtensionAPI) {
 					const leads = () => run()[0] === id && run().length > 1;
 					return new FoldedLines(
 						() => {
-							const own = run().length === 1 || openRuns.has(run()[0]) ? [line] : [];
+							const own = run().length === 1 || listed(run()) ? [line] : [];
 							return leads() ? [`  ${summaryOf(run(), run(), theme)}`, ...own] : own;
 						},
 						context.outputPad,
