@@ -1,8 +1,9 @@
 // Lets sudo ask for approval and the password inside Pi. Commands run without
 // a terminal, so sudo falls back to its askpass helper (it needs DISPLAY set
 // for that). The helper written here asks this extension over a socket, and
-// the extension asks the user. The password is kept in memory, so later sudo
-// calls only need the approval.
+// the extension asks the user, in a box that shows the whole command with the
+// sudo call standing out. The password is kept in memory, so later sudo calls
+// only need the approval.
 //
 // This guards against sudo calls the user did not expect. It is no defence
 // against a hostile process of the same user, which could ask the socket too.
@@ -11,7 +12,58 @@ import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { Input, truncateToWidth } from "@earendil-works/pi-tui";
+import { Input, matchesKey, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
+
+const argvOf = (pid: number) => readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0").slice(0, -1);
+const parentOf = (pid: number) => {
+	const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+	return Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[1]);
+};
+
+// The whole command Pi was asked to run. The shell Pi started for it is the
+// ancestor of sudo whose parent is Pi, and its last argument is the text. But
+// bash runs the last part of a command in place of itself, and then the text
+// is gone from /proc: in that case the command is the one of those Pi is
+// running (`known`) that has this sudo call, or the only one there is.
+function shellCommand(pid: number, sudo: string, target: string | undefined, known: string[]): string {
+	let shell = pid;
+	for (let depth = 0; parentOf(shell) !== process.pid; depth++) {
+		shell = parentOf(shell);
+		if (shell <= 1 || depth > 32) return sudo;
+	}
+	const argv = argvOf(shell);
+	if (shell !== pid && argv.includes("-c")) return argv.at(-1)!;
+	const calling = known.filter((command) =>
+		sudoSpans(command).some(([start, end]) => !target || command.slice(start, end).includes(target)),
+	);
+	return calling.length === 1 ? calling[0] : known.length === 1 ? known[0] : sudo;
+}
+
+// Where sudo calls stand in a shell command: from the word `sudo` to the next
+// operator outside quotes.
+function sudoSpans(command: string): [number, number][] {
+	const spans: [number, number][] = [];
+	let quote = "";
+	let start = -1;
+	for (let i = 0; i <= command.length; i++) {
+		const char = command[i];
+		if (quote) {
+			if (char === quote) quote = "";
+			else if (char === "\\" && quote === '"') i++;
+			if (char !== undefined) continue;
+		}
+		if (char === "'" || char === '"') quote = char;
+		else if (char === "\\") i++;
+		const redirect = command[i - 1] === ">" || command[i + 1] === ">";
+		if (start >= 0 && (char === undefined || "|;\n)".includes(char) || (char === "&" && !redirect))) {
+			spans.push([start, command.slice(0, i).trimEnd().length]);
+			start = -1;
+		}
+		const wordStart = i === 0 || /[\s|;&(`]/.test(command[i - 1]);
+		if (start < 0 && !quote && wordStart && /^sudo(\s|$)/.test(command.slice(i, i + 5))) start = i;
+	}
+	return spans;
+}
 
 export default function (pi: ExtensionAPI) {
 	const dir = join(process.env.XDG_RUNTIME_DIR ?? tmpdir(), `pi-sudo-${process.pid}`);
@@ -31,41 +83,106 @@ socket.end(String(process.ppid));
 	let password: string | undefined;
 	let lastPid: number | undefined;
 	let queue: Promise<unknown> = Promise.resolve();
+	// The bash commands Pi is running, by tool call, and the last `!` command.
+	const running = new Map<string, string>();
+	let userCommand = "";
 
-	// Like sudo's own prompt, typing is not echoed.
-	const askPassword = (ctx: ExtensionContext) =>
-		ctx.ui.custom<string | undefined>((_tui, theme, _keybindings, done) => {
-			const input = new Input();
-			input.onSubmit = (value) => done(value || undefined);
-			input.onEscape = () => done(undefined);
-			return {
-				handleInput: (data: string) => input.handleInput(data),
-				render: (width: number) => [
-					truncateToWidth(` ${theme.fg("warning", "Password for sudo")}`, width),
-					truncateToWidth(` ${theme.fg("dim", "typing is hidden · enter to confirm · escape to cancel")}`, width),
-				],
-				invalidate() {},
-			};
-		});
+	// One box for the approval and, when sudo has not been given the password
+	// yet, for typing it. Resolves to the password, or to nothing when refused.
+	const prompt = (ctx: ExtensionContext, pid: number, sudo: string, wrong: boolean) =>
+		ctx.ui.custom<string | undefined>(
+			(tui, theme, keybindings, done) => {
+				// The whole command is shown, with this sudo call standing out.
+				const target = argvOf(pid).slice(1).find((arg) => !arg.startsWith("-"));
+				const known = [...running.values(), userCommand].filter(Boolean);
+				const command = shellCommand(pid, sudo, target, known).replaceAll("\t", "  ");
+				const spans = sudoSpans(command);
+				const span = spans.find(([start, end]) => target && command.slice(start, end).includes(target)) ?? spans[0];
+				const dim = (text: string) => theme.fg("dim", text);
+				const bright = (text: string) => theme.fg("toolTitle", theme.bold(text));
+				const body = span
+					? dim(command.slice(0, span[0])) + bright(command.slice(span[0], span[1])) + dim(command.slice(span[1]))
+					: // sudo is called from inside something the command runs.
+						`${dim(command)}\n\n${dim("runs")} ${bright(sudo)}`;
+
+				let typing = wrong;
+				let allow = true;
+				const input = new Input();
+				input.onSubmit = (value) => done(value || undefined);
+				input.onEscape = () => done(undefined);
+				const choose = () => {
+					if (!allow) done(undefined);
+					else if (password !== undefined) done(password);
+					else typing = true;
+				};
+				const option = (label: string, selected: boolean) =>
+					selected
+						? theme.fg("accent", `\ue0ba${theme.inverse(theme.bold(` ${label} `))}\ue0bc`)
+						: theme.fg("muted", `  ${label}  `);
+
+				return {
+					handleInput(data: string) {
+						if (typing) input.handleInput(data);
+						else if (keybindings.matches(data, "tui.select.cancel") || data === "n") done(undefined);
+						else if (keybindings.matches(data, "tui.select.confirm")) choose();
+						else if (data === "y") {
+							allow = true;
+							choose();
+						} else if (["left", "right", "tab"].some((key) => matchesKey(data, key))) allow = !allow;
+						tui.requestRender();
+					},
+					render(width: number) {
+						const inner = Math.max(1, width - 4);
+						const edge = (text: string) => theme.fg("warning", text);
+						const title = ` ${theme.fg("warning", theme.bold("Run as root?"))} `;
+						const controls = typing
+							? `${wrong ? `${theme.fg("error", "Wrong password.")} ` : ""}${theme.fg("warning", "Password")} ${dim("· typing is hidden · enter to confirm · esc to cancel")}`
+							: `${option("Allow", allow)} ${option("Deny", !allow)}  ${dim("enter to choose · esc to deny")}`;
+						const row = (line: string) =>
+							`${edge("│")} ${line}${" ".repeat(Math.max(0, inner - visibleWidth(line)))} ${edge("│")}`;
+						return [
+							edge("╭─") + title + edge(`${"─".repeat(Math.max(0, width - 3 - visibleWidth(title)))}╮`),
+							...wrapTextWithAnsi(body, inner).map(row),
+							row(""),
+							row(truncateToWidth(controls, inner)),
+							edge(`╰${"─".repeat(Math.max(0, width - 2))}╯`),
+						];
+					},
+					invalidate() {},
+				};
+			},
+			{ blocked: { kind: "permission", message: "Run as root?" } },
+		);
 
 	// The password for the sudo with this pid, or "" to refuse.
 	const answer = async (ctx: ExtensionContext, pid: number): Promise<string> => {
-		if (pid === lastPid) {
-			// The same sudo asks again only when the password was wrong.
-			password = undefined;
-		} else {
-			let command: string;
-			try {
-				command = readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0").slice(1).join(" ").trim();
-			} catch {
-				return "";
-			}
-			if (!(await ctx.ui.confirm("Run as root?", `sudo ${command}`))) return "";
+		let sudo: string;
+		try {
+			sudo = ["sudo", ...argvOf(pid).slice(1)].join(" ");
+		} catch {
+			return "";
 		}
-		password ??= await askPassword(ctx);
+		// The same sudo asks again only when the password was wrong.
+		const wrong = pid === lastPid;
+		if (wrong) password = undefined;
+		const given = await prompt(ctx, pid, sudo, wrong);
+		if (given === undefined) return "";
+		password = given;
 		lastPid = pid;
-		return password ?? "";
+		return password;
 	};
+
+	pi.on("tool_execution_start", (event) => {
+		if (event.toolName === "bash" && typeof event.args?.command === "string") {
+			running.set(event.toolCallId, event.args.command);
+		}
+	});
+	pi.on("tool_execution_end", (event) => {
+		running.delete(event.toolCallId);
+	});
+	pi.on("user_bash", (event) => {
+		userCommand = event.command;
+	});
 
 	pi.on("session_start", (_event, ctx) => {
 		if (ctx.mode !== "tui") return;
