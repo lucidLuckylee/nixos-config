@@ -164,7 +164,8 @@ in {
     source = ./agents/pi/task-tree.ts;
   };
 
-  # Rounded line boxes around the editor, user messages and `!` commands.
+  # Rounded line boxes around the editor, user messages, `!` commands and
+  # dialogs, and the startup header.
   home.file.".pi/agent/extensions/frames.ts" = lib.mkIf config.programs.pi-coding-agent.enable {
     source = ./agents/pi/frames.ts;
   };
@@ -172,6 +173,16 @@ in {
   # A small model names each session after its subject.
   home.file.".pi/agent/extensions/session-name.ts" = lib.mkIf config.programs.pi-coding-agent.enable {
     source = ./agents/pi/session-name.ts;
+  };
+
+  # Publishes each session's state for the bar's overview (quickshell/Agents.qml).
+  home.file.".pi/agent/extensions/presence.ts" = lib.mkIf config.programs.pi-coding-agent.enable {
+    source = ./agents/pi/presence.ts;
+  };
+
+  # A web_search tool that runs on the Anthropic key; see the file's header.
+  home.file.".pi/agent/extensions/web-search.ts" = lib.mkIf config.programs.pi-coding-agent.enable {
+    source = ./agents/pi/web-search.ts;
   };
 
   # sudo asks for approval and the password in a Pi dialog; see the file's header.
