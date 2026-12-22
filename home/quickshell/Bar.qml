@@ -123,6 +123,7 @@ PanelWindow {
         VolumeMenu { window: chrome }
         BluetoothFlyout { window: chrome }
         CalendarMenu { window: chrome }
+        AgentsMenu { window: chrome }
         PinentryMenu { window: chrome }
     }
 
@@ -182,6 +183,58 @@ PanelWindow {
 
                 glyph: String.fromCodePoint(0xf0a68)  // md-resize
                 label: bar.swayMode
+            }
+
+            // One mark per Pi session; hidden while there are none.
+            StatusPill {
+                id: sessions
+
+                menu: "agents"
+                visible: Agents.sessions.length > 0
+                    || (bar.shown === "agents" && chrome.reveal > 0.01)
+                onHoverChanged: hovered => bar.pillHover(menu, hovered)
+                onActivated: bar.pillActivated(menu)
+
+                glyph: String.fromCodePoint(0xf03ff)  // md-pi
+
+                Row {
+                    spacing: 2
+
+                    Repeater {
+                        model: Agents.sessions
+
+                        // A session that waits for an answer is lit like an urgent workspace.
+                        Item {
+                            id: mark
+
+                            required property var modelData
+                            readonly property string status: modelData.state
+                            readonly property bool lit: status === "waiting" && !sessions.highlighted
+
+                            implicitWidth: glyph.implicitWidth + Tokens.spacing.small
+                            implicitHeight: bar.barHeight
+
+                            Rectangle {
+                                anchors.fill: parent
+                                topLeftRadius: 2
+                                topRightRadius: 2
+                                color: Theme.warm
+                                visible: mark.lit
+                            }
+
+                            Icon {
+                                id: glyph
+                                anchors.centerIn: parent
+                                text: Agents.glyph(mark.status)
+                                color: mark.lit ? Theme.background
+                                    : sessions.highlighted || mark.status === "error" ? Theme.hot
+                                    : mark.status === "working" ? Theme.primary : Theme.warm
+                                opacity: mark.status === "working" ? Agents.beat
+                                    : mark.status === "done" || mark.status === "idle" ? 0.75 : 1
+                            }
+                        }
+                    }
+                }
             }
 
             // Always-on keeps the screens awake; click toggles it like Mod+Shift+m.

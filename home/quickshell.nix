@@ -22,6 +22,39 @@ let
       | ${pkgs.coreutils}/bin/sort -u
   '';
 
+  # Pi sessions publish their state as one file each (agents/pi/presence.ts).
+  # Print them all as one JSON line whenever a file changes, leaving out the
+  # files of processes that are gone: a killed Pi cannot remove its own.
+  agentSessions = pkgs.writeShellScript "agent-sessions" ''
+    dir="$XDG_RUNTIME_DIR/pi-sessions"
+    ${pkgs.coreutils}/bin/mkdir -p "$dir"
+
+    list() {
+      for file in "$dir"/*.json; do
+        pid=''${file##*/}
+        [ -d "/proc/''${pid%.json}" ] && ${pkgs.coreutils}/bin/cat "$file"
+      done | ${pkgs.jq}/bin/jq -cs 'sort_by(.pid)'
+    }
+
+    # The watcher ends with this script, even when Quickshell kills it.
+    coproc watch {
+      exec ${pkgs.util-linux}/bin/setpriv --pdeathsig TERM \
+        ${pkgs.inotify-tools}/bin/inotifywait -qm -e moved_to -e delete "$dir"
+    }
+
+    last=
+    # A killed Quickshell leaves this script running: end when it is gone.
+    while kill -0 "$PPID" 2>/dev/null; do
+      if now=$(list) && [ "$now" != "$last" ]; then
+        echo "$now"
+        last=$now
+      fi
+      # Wake on a change, and every few seconds to notice a killed session.
+      # Without the watcher there is nothing to wait for.
+      read -r -t 5 -u "''${watch[0]}" _ || [ $? -gt 128 ] || break
+    done
+  '';
+
   # Generate the QML palette from the shared theme.
   themeQml = pkgs.writeText "Theme.qml" ''
     pragma Singleton
@@ -70,6 +103,7 @@ let
         readonly property string alwaysOn: "${alwaysOn}"
         readonly property string agenda: "${agenda}"
         readonly property string commands: "${commands}"
+        readonly property string agentSessions: "${agentSessions}"
     }
   '';
 

@@ -26,6 +26,9 @@ Item {
 
     property bool alert: false
 
+    // Further readouts after the label, like one mark per agent session.
+    default property alias extra: row.data
+
     // Every pill reports hover so the chrome's tab can mark it, menu or not.
     readonly property alias hovered: hover.hovered
 
