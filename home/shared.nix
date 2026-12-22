@@ -31,8 +31,9 @@ let
     </svg>
   '';
 
-  # Linux-only Ghostty toast styling. Use a file:// URL because Ghostty loads
-  # the CSS as a string without a base directory.
+  # Linux-only Ghostty styling: the copy toast and the breathing border. Use
+  # a file:// URL because Ghostty loads the CSS as a string without a base
+  # directory.
   ghosttyCss = pkgs.writeText "ghostty.css" ''
     toast {
       /* A disc rather than a pill: the tick is all that is left inside. */
@@ -72,6 +73,25 @@ let
       margin: 0;
       opacity: 0;
       -gtk-icon-size: 1px;
+    }
+
+    /* While a program reports progress (Pi does for as long as it works), the
+       terminal breathes: a neon rim and an inner bloom fade in and out around
+       the whole surface, in place of the bar that bounces along the top.
+
+       The progress bar is an overlay child that is only visible meanwhile,
+       and GTK's sibling selectors skip invisible widgets. So the selector
+       below reaches the next overlay child, the full-size and click-through
+       revealer of the bell border, exactly while progress is reported. */
+    @keyframes holo-breathe {
+      0%, 100% { box-shadow: inset 0 0 0 1px alpha(${accent.primary}, 0.25),
+                             inset 0 0 18px alpha(${accent.primary}, 0.06); }
+      50%      { box-shadow: inset 0 0 0 1px alpha(${accent.primary}, 0.95),
+                             inset 0 0 42px alpha(${accent.primary}, 0.38); }
+    }
+    .surface progressbar.osd { opacity: 0; }
+    .surface progressbar.osd + revealer {
+      animation: holo-breathe 3.2s ease-in-out infinite;
     }
   '';
 
