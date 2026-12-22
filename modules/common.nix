@@ -59,10 +59,16 @@
 
   programs.bash.enable = true;
 
-  # Create /bin/bash symlink for shebang compatibility
+  # /bin/bash for scripts with that shebang. NixOS's `binsh` step turns /bin
+  # into a link to usr/bin, and on the first run it has to empty and remove
+  # the old directory: a bash left in there makes that fail, and every
+  # rebuild after it. So bash goes to usr/bin, before `binsh` runs.
   system.activationScripts.binbash = ''
-    ln -sfn ${pkgs.bash}/bin/bash /bin/bash
+    [ -L /bin ] || rm -f /bin/bash
+    mkdir -p -m 0755 /usr/bin
+    ln -sfn ${pkgs.bash}/bin/bash /usr/bin/bash
   '';
+  system.activationScripts.binsh.deps = [ "binbash" ];
 
   environment.systemPackages = with pkgs; [
     pciutils
