@@ -1,7 +1,7 @@
 // Names the session after what it is about, in place of its first prompt: a
-// small model reads the user's prompts and picks a few words, at the first
-// prompts and again every few as the work moves on. A name set by hand
-// with /name is left alone.
+// small model reads the user's prompts and Pi's replies and picks a few
+// words, at the first prompts and again every few as the work moves on. A
+// name set by hand with /name is left alone.
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 
 // Tried on the session's provider; without it the session's own model names.
@@ -10,18 +10,21 @@ const RENAME_EVERY = 4;
 
 const clip = (text: string, length: number) => (text.length > length ? `${text.slice(0, length)}…` : text);
 
-function userPrompts(ctx: ExtensionContext): string[] {
-	const prompts: string[] = [];
+// What was said so far: the user's prompts and Pi's replies, without tool
+// calls and thinking.
+function conversation(ctx: ExtensionContext): { role: "user" | "assistant"; text: string }[] {
+	const said: { role: "user" | "assistant"; text: string }[] = [];
 	for (const entry of ctx.sessionManager.getBranch()) {
-		if (entry.type !== "message" || entry.message.role !== "user") continue;
-		const content = entry.message.content;
+		if (entry.type !== "message") continue;
+		const { role, content } = entry.message;
+		if (role !== "user" && role !== "assistant") continue;
 		const text =
 			typeof content === "string"
 				? content
 				: content.map((block) => (block.type === "text" ? block.text : "")).join(" ");
-		if (text.trim()) prompts.push(text.trim());
+		if (text.trim()) said.push({ role, text: text.trim() });
 	}
-	return prompts;
+	return said;
 }
 
 export default function (pi: ExtensionAPI) {
@@ -39,15 +42,17 @@ export default function (pi: ExtensionAPI) {
 	};
 	pi.on("session_tree", async (_event, ctx) => restore(ctx));
 
-	const rename = async (ctx: ExtensionContext, prompts: string[]) => {
+	const rename = async (ctx: ExtensionContext, said: ReturnType<typeof conversation>) => {
 		const current = ctx.model;
 		if (!current) return;
 		const small = ctx.modelRegistry.find(current.provider, SMALL_MODEL);
 		const model = small && ctx.modelRegistry.hasConfiguredAuth(small) ? small : current;
 
-		// The first prompts say what the session set out to do, the last ones
-		// where it is now; a long session's middle is left out.
-		const shown = prompts.length > 30 ? [...prompts.slice(0, 4), "…", ...prompts.slice(-24)] : prompts;
+		// The start says what the session set out to do, the end where it is
+		// now; a long session's middle is left out. A reply opens with its
+		// outcome, so the start of each is enough.
+		const lines = said.map(({ role, text }) => `${role === "user" ? "User" : "Pi"}: ${clip(text.replace(/\s+/g, " "), 300)}`);
+		const shown = lines.length > 40 ? [...lines.slice(0, 6), "…", ...lines.slice(-32)] : lines;
 		// streamSimple without a reasoning level turns thinking off, which would
 		// otherwise use up the few tokens before any name is written.
 		const stream = ctx.modelRegistry.streamSimple(
@@ -63,8 +68,8 @@ export default function (pi: ExtensionAPI) {
 								type: "text",
 								text: [
 									given ? `Current name: ${given.name}\nKeep it if it still fits.\n` : "",
-									"The user's prompts so far, oldest first:",
-									...shown.map((prompt) => `- ${clip(prompt.replace(/\s+/g, " "), 300)}`),
+									"The conversation so far, oldest first:",
+									...shown,
 								].join("\n"),
 							},
 						],
@@ -82,12 +87,13 @@ export default function (pi: ExtensionAPI) {
 		if (!name) return;
 
 		pi.appendUsage({ kind: "session-name", provider: response.provider, model: response.model, usage: response.usage });
-		given = { name, prompts: prompts.length };
+		given = { name, prompts: said.filter(({ role }) => role === "user").length };
 		pi.appendEntry("session-name", given);
 		if (name !== pi.getSessionName()) pi.setSessionName(name);
 	};
 
-	const consider = (ctx: ExtensionContext, prompts: string[]) => {
+	const consider = (ctx: ExtensionContext, said: ReturnType<typeof conversation>) => {
+		const prompts = said.filter(({ role }) => role === "user");
 		// A name that is not the one given here was set by the user.
 		const name = pi.getSessionName();
 		if (ctx.mode !== "tui" || (name && name !== given?.name)) return;
@@ -98,7 +104,7 @@ export default function (pi: ExtensionAPI) {
 		// Not awaited: nothing waits for the name, and after a failed call the
 		// next prompt tries again.
 		naming = true;
-		void rename(ctx, prompts)
+		void rename(ctx, said)
 			.catch((error) => ctx.ui.notify(`Session name: ${error instanceof Error ? error.message : error}`, "warning"))
 			.finally(() => {
 				naming = false;
@@ -108,13 +114,15 @@ export default function (pi: ExtensionAPI) {
 	// A session opened without a name gets one right away.
 	pi.on("session_start", async (_event, ctx) => {
 		restore(ctx);
-		consider(ctx, userPrompts(ctx));
+		consider(ctx, conversation(ctx));
 	});
 
 	pi.on("before_agent_start", async (event, ctx) => {
 		if (event.messageType !== "user" || !event.prompt?.trim()) return;
-		const prompts = userPrompts(ctx);
-		if (prompts.at(-1) !== event.prompt.trim()) prompts.push(event.prompt.trim());
-		consider(ctx, prompts);
+		// The prompt that starts this run may not be in the session yet.
+		const said = conversation(ctx);
+		const last = said.findLast(({ role }) => role === "user");
+		if (last?.text !== event.prompt.trim()) said.push({ role: "user", text: event.prompt.trim() });
+		consider(ctx, said);
 	});
 }
