@@ -46,6 +46,9 @@
     # Toolbar icons and other warm highlights.
     hot        = "#FF3B5C";
 
+    # The bar's edge line and the focused window's border: primary, a step whiter.
+    rim        = "#70FBE7";
+
     # Dim dots for the web-content lighten blend; brighter dots obscure photos.
     rasterDot  = "#135260";
 

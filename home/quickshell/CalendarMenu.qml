@@ -115,6 +115,7 @@ MenuPage {
                     Layout.leftMargin: Tokens.spacing.small
                     text: menu.monthNames[menu.viewMonth] + " " + menu.viewYear
                     font.pixelSize: Tokens.fontSize.normal
+                    font.bold: true
                     verticalAlignment: Text.AlignVCenter
                     elide: Text.ElideRight
                 }
@@ -152,7 +153,7 @@ MenuPage {
                         text: modelData
                         horizontalAlignment: Text.AlignHCenter
                         verticalAlignment: Text.AlignVCenter
-                        color: Qt.alpha(Ink.text, 0.6)
+                        color: Ink.dim
                     }
                 }
             }
@@ -182,12 +183,12 @@ MenuPage {
                         Label {
                             anchors.centerIn: parent
                             text: cell.day.getDate()
-                            // Today is bold, the selected day in the accent.
+                            // Today is bold and bright, the selected day in the accent.
                             font.bold: cell.isToday
                             color: cell.isSelected ? Ink.mark
-                                 : cellHover.hovered ? Theme.textBright
+                                 : cell.isToday || cellHover.hovered ? Theme.textBright
                                  : cell.inMonth ? Ink.text
-                                 : Qt.alpha(Ink.text, 0.35)
+                                 : Ink.faint
 
                             Behavior on color { CAnim { motion: Motion.fastEffect } }
                         }
@@ -200,7 +201,7 @@ MenuPage {
                             width: 3
                             height: 3
                             visible: cell.busy
-                            color: Qt.alpha(Ink.text, cell.inMonth ? 1 : 0.35)
+                            color: Qt.alpha(Ink.text, cell.inMonth ? 1 : 0.45)
                         }
 
                         HoverHandler {
@@ -231,6 +232,7 @@ MenuPage {
                         + (menu.dayEvents.length > 0
                             ? "  ·  " + menu.dayEvents.length : "")
                     font.pixelSize: Tokens.fontSize.normal
+                    font.bold: true
                     verticalAlignment: Text.AlignVCenter
                     elide: Text.ElideRight
                 }
@@ -291,12 +293,12 @@ MenuPage {
 
                                 Label {
                                     text: row.modelData.allDay ? "all day" : menu.timeOf(row.modelData.start)
-                                    color: Qt.alpha(Ink.text, row.past ? 0.5 : 1)
+                                    color: Qt.alpha(Ink.text, row.past ? 0.7 : 1)
                                 }
                                 Label {
                                     visible: !row.modelData.allDay
                                     text: menu.timeOf(row.modelData.end)
-                                    color: Qt.alpha(Ink.text, 0.5)
+                                    color: Ink.dim
                                 }
                             }
 
@@ -309,14 +311,14 @@ MenuPage {
                                     text: row.modelData.summary
                                     elide: Text.ElideRight
                                     color: Qt.alpha(rowHover.hovered && row.link !== "" ? Theme.textBright : Ink.text,
-                                                    row.past ? 0.5 : 1)
+                                                    row.past ? 0.7 : 1)
                                 }
                                 Label {
                                     Layout.fillWidth: true
                                     visible: text !== ""
                                     text: row.modelData.location
                                     elide: Text.ElideRight
-                                    color: Qt.alpha(Ink.text, 0.5)
+                                    color: Ink.dim
                                 }
                             }
 
@@ -341,7 +343,7 @@ MenuPage {
                     verticalAlignment: Text.AlignVCenter
                     leftPadding: Tokens.spacing.small
                     visible: menu.dayEvents.length === 0
-                    color: Qt.alpha(Ink.text, 0.7)
+                    color: Ink.dim
                     text: Agenda.failed && Agenda.events.length === 0
                         ? "sync failed" : "no events"
                 }
@@ -350,7 +352,7 @@ MenuPage {
                     Layout.fillWidth: true
                     visible: menu.hiddenEvents > 0
                     leftPadding: Tokens.spacing.small
-                    color: Qt.alpha(Ink.text, 0.6)
+                    color: Ink.dim
                     text: "+" + menu.hiddenEvents + " more"
                 }
 

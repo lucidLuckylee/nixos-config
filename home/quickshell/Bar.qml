@@ -126,8 +126,11 @@ PanelWindow {
     I3IpcListener {
         subscriptions: ["workspace", "binding"]
         onIpcEvent: event => {
-            if (bar.staged && (event.type === "binding" || JSON.parse(event.data).change === "focus"))
-                bar.dismissed();
+            const change = event.type === "workspace" ? JSON.parse(event.data).change : "";
+            if (bar.staged && (event.type === "binding" || change === "focus")) bar.dismissed();
+            // A reload of Sway's config puts its default gaps back, so a
+            // workspace made after one would have none.
+            if (change === "init" || change === "reload") bar.dress(bar.framed);
         }
     }
 
@@ -191,6 +194,7 @@ PanelWindow {
         BluetoothFlyout { window: chrome }
         CalendarMenu { window: chrome }
         AgentsMenu { window: chrome }
+        MailMenu { window: chrome }
         PinentryMenu { window: chrome }
     }
 
@@ -314,6 +318,17 @@ PanelWindow {
                 glyph: String.fromCodePoint(
                     AlwaysOn.active ? 0xf0208 : 0xf0209)  // md-eye / md-eye-off
                 label: AlwaysOn.active ? "always-on" : ""
+            }
+
+            StatusPill {
+                menu: "mail"
+                onHoverChanged: hovered => bar.pillHover(menu, hovered)
+                onActivated: bar.pillActivated(menu)
+
+                glyph: String.fromCodePoint(Mail.unseen > 0 ? 0xf01ee : 0xf01f0)  // md-email / md-email-outline
+                label: Mail.unseen > 0 ? String(Mail.unseen) : ""
+                alert: Mail.failed
+                tint: Theme.hot
             }
 
             StatusPill {

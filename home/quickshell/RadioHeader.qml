@@ -26,7 +26,8 @@ RowLayout {
         Layout.leftMargin: Tokens.spacing.small
         text: header.title
         font.pixelSize: Tokens.fontSize.normal
-        color: Qt.alpha(Ink.text, header.live ? 1 : 0.6)
+        font.bold: true
+        color: Qt.alpha(Ink.text, header.live ? 1 : 0.78)
         elide: Text.ElideRight
     }
 

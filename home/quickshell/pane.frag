@@ -53,7 +53,9 @@ void main() {
     float edge = clamp(1.0 - abs(d + 0.5), 0.0, 1.0);
 
     // Every third row is lit, and the top of the screen lights the pane below it.
-    float lit = (mod(floor(p.y), 3.0) < 1.0 ? scanStrength : 0.0) + 0.35 * clamp(1.0 - p.y / 12.0, 0.0, 1.0);
+    // Below the strip, where menus are read, the scanlines are calmer.
+    float calm = p.y > hole.y ? 0.35 : 1.0;
+    float lit = (mod(floor(p.y), 3.0) < 1.0 ? scanStrength * calm : 0.0) + 0.35 * clamp(1.0 - p.y / 12.0, 0.0, 1.0);
     vec3 pane = mix(mix(fill.rgb, scan.rgb, min(1.0, lit)), line.rgb, edge);
 
     float reach = mix(max(strip, 0.0), max(d, 0.0), clamp(stage, 0.0, 1.0));

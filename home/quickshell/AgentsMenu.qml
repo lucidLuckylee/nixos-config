@@ -86,7 +86,7 @@ MenuPage {
                     visible: folder !== row.modelData.name
                     text: folder
                     elide: Text.ElideMiddle
-                    color: Qt.alpha(Ink.text, 0.6)
+                    color: Ink.dim
                 }
 
                 Label {
@@ -105,7 +105,7 @@ MenuPage {
             verticalAlignment: Text.AlignVCenter
             visible: menu.sessions.length === 0
             leftPadding: Tokens.spacing.small
-            color: Qt.alpha(Ink.text, 0.7)
+            color: Ink.dim
             text: "no sessions"
         }
 

@@ -22,8 +22,9 @@ Item {
     Icon {
         anchors.centerIn: parent
         text: chip.glyph
+        font.pixelSize: Tokens.fontSize.larger
         color: chip.active || tap.pressed ? Ink.mark
-            : Qt.alpha(Ink.text, hover.hovered && chip.available ? 1 : 0.7)
+            : Qt.alpha(Ink.text, hover.hovered && chip.available ? 1 : 0.8)
 
         Behavior on color { CAnim { motion: Motion.fastEffect } }
         Pulse on opacity {

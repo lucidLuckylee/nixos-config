@@ -98,7 +98,7 @@ MenuPage {
                 verticalAlignment: Text.AlignVCenter
                 visible: menu.devices.length === 0
                 leftPadding: Tokens.spacing.small
-                color: Qt.alpha(Ink.text, 0.7)
+                color: Ink.dim
                 text: menu.adapter && menu.adapter.discovering
                     ? "scanning…" : "no devices"
             }

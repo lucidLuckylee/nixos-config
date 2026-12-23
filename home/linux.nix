@@ -313,11 +313,11 @@ in {
       colors = {
         background = colors.background;
         focused = {
-          border      = accent.primary;
+          border      = accent.rim;
           background  = accent.surface;
           text        = colors.bright.white;
-          indicator   = accent.primary;
-          childBorder = accent.primary;
+          indicator   = accent.rim;
+          childBorder = accent.rim;
         };
         focusedInactive = {
           border      = accent.dim;

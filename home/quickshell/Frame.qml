@@ -8,6 +8,6 @@ Item {
         anchors.right: parent.right
         anchors.bottom: parent.bottom
         height: 1
-        color: Qt.alpha(Ink.text, 0.6)
+        color: Ink.dim
     }
 }

@@ -222,7 +222,7 @@ MenuPage {
                                 Icon {
                                     visible: !row.modelData.known && menu.takesPassword(row.modelData)
                                     text: String.fromCodePoint(0xf033e)  // md-lock
-                                    color: Qt.alpha(Ink.text, 0.5)
+                                    color: Ink.dim
                                     font.pixelSize: Tokens.fontSize.small
                                 }
 
@@ -231,7 +231,7 @@ MenuPage {
                                     rightPadding: Tokens.spacing.extraSmall
                                     color: row.current
                                         ? Qt.alpha(Ink.mark, 0.8)
-                                        : Qt.alpha(Ink.text, 0.6)
+                                        : Ink.dim
                                 }
                             }
                         }
@@ -255,7 +255,7 @@ MenuPage {
                 verticalAlignment: Text.AlignVCenter
                 visible: menu.networks.length === 0
                 leftPadding: Tokens.spacing.small
-                color: Qt.alpha(Ink.text, 0.7)
+                color: Ink.dim
                 text: menu.device && menu.device.scannerEnabled
                     ? "scanning…" : "no networks"
             }
@@ -307,6 +307,7 @@ MenuPage {
                 text: menu.asking ? menu.asking.name : ""
                 elide: Text.ElideRight
                 font.pixelSize: Tokens.fontSize.normal
+                font.bold: true
             }
 
             Chip {

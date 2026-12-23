@@ -34,7 +34,8 @@ MenuPage {
                 anchors.leftMargin: Tokens.spacing.small
                 anchors.verticalCenter: parent.verticalCenter
                 text: Pinentry.title || "gpg-agent"
-                font.pixelSize: Tokens.fontSize.larger
+                font.pixelSize: Tokens.fontSize.normal
+                font.bold: true
             }
 
             Chip {

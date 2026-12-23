@@ -82,7 +82,8 @@ Item {
     // The drawer's own margin round what it holds, and the padding inside that.
     readonly property int frame: Tokens.spacing.extraSmall
     readonly property int pad: Tokens.padding.medium
-    readonly property int corner: Tokens.rounding.large
+    // The drawer's corners, the frame's and, less their gap, the windows' are one family.
+    readonly property int corner: ring
     // How far apart the drawer and the bar start to flow into each other.
     readonly property int melt: 20
 
@@ -183,7 +184,7 @@ Item {
 
         // A lit turquoise pane, a whiter line along its edge and a primary glow beyond.
         readonly property color fill: Qt.tint(Theme.panel, Qt.alpha(Theme.primary, 0.2))
-        readonly property color line: Qt.lighter(Theme.primary, 1.35)
+        readonly property color line: Theme.rim
         readonly property color glow: Theme.primary
         readonly property real glowStrength: 0.15
         readonly property color scan: Theme.primary

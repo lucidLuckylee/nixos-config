@@ -1,5 +1,5 @@
 // A list row in a menu: its text in the accent while `current`, brighter under the pointer, and a
-// staggered pop-in each time the menu opens. Rows recreated by a model update
+// staggered fade-in each time the menu opens. Rows recreated by a model update
 // while the menu is already open appear in place instead of popping in again.
 
 import QtQuick
@@ -30,7 +30,6 @@ Item {
     function popIn() {
         entry.stop();
         opacity = 0;
-        scale = 0.7;
         entry.start();
     }
     Component.onCompleted: if (page.entering) popIn()
@@ -41,11 +40,8 @@ Item {
 
     SequentialAnimation {
         id: entry
-        PauseAnimation { duration: row.entryIndex * 40 }
-        ParallelAnimation {
-            Anim { target: row; property: "opacity"; to: 1; motion: Motion.effect }
-            Anim { target: row; property: "scale"; to: 1; motion: Motion.spatial }
-        }
+        PauseAnimation { duration: row.entryIndex * 25 }
+        Anim { target: row; property: "opacity"; to: 1; motion: Motion.effect }
     }
 
     HoverHandler {

@@ -9,6 +9,7 @@ let
   workspaces = import ./workspaces.nix;
   alwaysOn = import ./always-on.nix { inherit pkgs; };
   agenda = import ./agenda.nix { inherit pkgs; };
+  mail = import ./mail.nix { inherit pkgs; };
 
   # df is the only polled readout; expose a store-backed helper to the service.
   diskFree = pkgs.writeShellScript "disk-free" ''
@@ -75,6 +76,8 @@ let
         readonly property color textBright: "${accent.textBright}"
         readonly property color warm:       "${accent.warm}"
         readonly property color hot:        "${accent.hot}"
+        // The line along the pane's edge; Sway draws the focused window's border in it too.
+        readonly property color rim:        "${accent.rim}"
 
         // The raster dot, at the same pitch the terminal and Firefox use. Only
         // the flyout draws it — the bar is a flat field (see Bar.qml).
@@ -102,6 +105,7 @@ let
         readonly property string diskFree: "${diskFree}"
         readonly property string alwaysOn: "${alwaysOn}"
         readonly property string agenda: "${agenda}"
+        readonly property string mail: "${mail}"
         readonly property string commands: "${commands}"
         readonly property string agentSessions: "${agentSessions}"
     }
