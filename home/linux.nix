@@ -221,6 +221,8 @@ in {
 
   # Where sway-opaque puts Ghostty's opaque background; missing or empty otherwise.
   programs.ghostty.settings.config-file = "?${opacityOverride}";
+  # sway-opaque reloads Ghostty's config, which would show a toast in every window.
+  programs.ghostty.settings.app-notifications = "no-config-reload";
 
   # Sway configuration
   wayland.windowManager.sway = {
