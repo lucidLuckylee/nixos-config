@@ -2,7 +2,8 @@
 // a terminal, so sudo falls back to its askpass helper (it needs DISPLAY set
 // for that). The helper written here asks this extension over a socket, and
 // the extension asks the user, in a box that shows the whole command with the
-// sudo call standing out. The password is kept in memory, so later sudo calls
+// sudo call standing out. A command longer than half the screen is scrolled
+// to that call, and the arrow keys, the page keys and the wheel move through it. The password is kept in memory, so later sudo calls
 // only need the approval.
 //
 // This guards against sudo calls the user did not expect. It is no defence
@@ -106,6 +107,9 @@ socket.end(String(process.ppid));
 						`${dim(command)}\n\n${dim("runs")} ${bright(sudo)}`;
 
 				let typing = wrong;
+				// The first line shown of a command that does not fit; set at the first render.
+				let top: number | undefined;
+				let page = 1;
 				let allow = true;
 				const input = new Input();
 				input.onSubmit = (value) => done(value || undefined);
@@ -121,8 +125,18 @@ socket.end(String(process.ppid));
 						: theme.fg("muted", `  ${label}  `);
 
 				return {
+					// Else the page keys scroll the transcript behind the box.
+					capturesViewportInput: true,
+					handleMouse(event: { type: string; wheelDelta?: number }) {
+						if (event.type !== "wheel" || top === undefined) return undefined;
+						top += event.wheelDelta ?? 0;
+						return { handled: true };
+					},
 					handleInput(data: string) {
-						if (typing) input.handleInput(data);
+						const scroll = { up: -1, down: 1, pageUp: -page, pageDown: page };
+						const by = Object.entries(scroll).find(([key]) => matchesKey(data, key))?.[1];
+						if (by && top !== undefined) top += by;
+						else if (typing) input.handleInput(data);
 						else if (keybindings.matches(data, "tui.select.cancel") || data === "n") done(undefined);
 						else if (keybindings.matches(data, "tui.select.confirm")) choose();
 						else if (data === "y") {
@@ -140,9 +154,20 @@ socket.end(String(process.ppid));
 							: `${option("Allow", allow)} ${option("Deny", !allow)}  ${dim("enter to choose · esc to deny")}`;
 						const row = (line: string) =>
 							`${edge("│")} ${line}${" ".repeat(Math.max(0, inner - visibleWidth(line)))} ${edge("│")}`;
+						let shown = wrapTextWithAnsi(body, inner);
+						page = Math.max(3, Math.floor((process.stdout.rows ?? 40) / 2) - 2);
+						if (shown.length > page + 2) {
+							const last = shown.length - page;
+							// Starts a line above the sudo call.
+							top ??= span ? wrapTextWithAnsi(command.slice(0, span[0]) || " ", inner).length - 2 : last;
+							top = Math.max(0, Math.min(last, top));
+							const more = (arrow: string, lines: number) =>
+								lines ? dim(`${arrow} ${lines} more ${lines === 1 ? "line" : "lines"} · ↑↓ page keys or wheel to scroll`) : "";
+							shown = [more("↑", top), ...shown.slice(top, top + page), more("↓", last - top)];
+						} else top = undefined;
 						return [
 							edge("╭─") + title + edge(`${"─".repeat(Math.max(0, width - 3 - visibleWidth(title)))}╮`),
-							...wrapTextWithAnsi(body, inner).map(row),
+							...shown.map(row),
 							row(""),
 							row(truncateToWidth(controls, inner)),
 							edge(`╰${"─".repeat(Math.max(0, width - 2))}╯`),

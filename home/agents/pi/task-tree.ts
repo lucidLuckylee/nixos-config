@@ -30,6 +30,7 @@ import { Type } from "typebox";
 interface Task {
 	title: string;
 	status: "pending" | "active" | "done";
+	minutes?: number;
 }
 
 // The first line, with the home directory and Nix store hashes shortened.
@@ -53,6 +54,10 @@ function toolSummary(toolName: string, args: any, theme: Theme): string {
 			return `${title(toolName)} ${theme.fg("muted", path)}`;
 		case "web_search":
 			return `${title("search")} ${theme.fg("muted", firstLine(args?.query))}`;
+		case "choose":
+			return `${title("choose")} ${theme.fg("muted", firstLine(args?.question))}`;
+		case "subagent":
+			return `${title(`agent ${args?.model ?? ""}`)} ${theme.fg("muted", firstLine(args?.task))}`;
 		case "codemode":
 			return `${title("codemode")} ${theme.fg("muted", firstLine(String(args?.code ?? "").replace(/^\/\/ @options.*\n/, "")))}`;
 		default: {
@@ -64,7 +69,7 @@ function toolSummary(toolName: string, args: any, theme: Theme): string {
 
 function taskLine(task: Task, theme: Theme): string {
 	if (task.status === "done") return `${theme.fg("success", "✓")} ${theme.fg("dim", task.title)}`;
-	if (task.status === "active") return `${theme.fg("accent", "●")} ${theme.bold(task.title)}`;
+	if (task.status === "active") return theme.fg("warning", `● ${theme.bold(task.title)}`);
 	return `${theme.fg("dim", "○")} ${theme.fg("muted", task.title)}`;
 }
 
@@ -93,19 +98,20 @@ function frame(lines: readonly string[], width: number, paint: (text: string) =>
 	];
 }
 
-// "✓ ✓ ◢ Design ◤ ○ Test ○ ───── 2/5", flat on the terminal background like the
-// desktop bar. Finished tasks are ticks, the active one is the pill, and the
-// tasks ahead are named for as long as whole titles fit.
-function taskBar(tasks: Task[], width: number, theme: Theme): string {
-	const count = `${tasks.filter((task) => task.status === "done").length}/${tasks.length}`;
+// "╰─ ✓  ✓  ● Design  ○ Test  ○ ───── 2/5 ─╯": labels on a line edge, as on the
+// editor's box, which this closes the screen against. Finished tasks are
+// ticks, the active one is amber, and the tasks ahead are named for as long
+// as whole titles fit. `open` makes it the top edge of the dropped list's box.
+function taskBar(tasks: Task[], width: number, theme: Theme, times: string, open = false): string {
+	const count = `${tasks.filter((task) => task.status === "done").length}/${tasks.length}${times}`;
 	const active = tasks.findIndex((task) => task.status === "active");
 
-	// Left after the margins, the count, the gaps, the marks and the pill's edges.
-	let room = width - count.length - 4 - 2 * (tasks.length - 1) - tasks.length - (active < 0 ? 0 : 3);
+	// Left after the corners, the count, the gaps and the marks.
+	let room = width - visibleWidth(count) - 8 - 2 * (tasks.length - 1) - tasks.length;
 	const titles = tasks.map(() => "");
 	if (active >= 0) {
-		titles[active] = clip(tasks[active].title, Math.max(1, room));
-		room -= visibleWidth(titles[active]);
+		titles[active] = clip(tasks[active].title, Math.max(1, room - 1));
+		room -= visibleWidth(titles[active]) + 1;
 	}
 	for (const [i, task] of tasks.entries()) {
 		if (task.status !== "pending") continue;
@@ -115,15 +121,13 @@ function taskBar(tasks: Task[], width: number, theme: Theme): string {
 	}
 
 	const line = tasks
-		.map((task, i) => {
-			// Slanted powerline edges; inverse text takes the terminal's background colour.
-			if (i === active) return theme.fg("accent", `\ue0ba${theme.inverse(theme.bold(` ${titles[i]} `))}\ue0bc`);
-			return titles[i] ? taskLine(task, theme) : taskMark(task, theme);
-		})
+		.map((task, i) => (titles[i] ? taskLine({ ...task, title: titles[i] }, theme) : taskMark(task, theme)))
 		.join("  ");
-	// A rule up to the count sets the bar off from the transcript below it.
-	const rule = "─".repeat(Math.max(0, width - visibleWidth(line) - count.length - 4));
-	return ` ${line} ${theme.fg("border", rule)} ${theme.fg("muted", count)} `;
+	const paint = (text: string) => theme.fg("border", text);
+	const rule = "─".repeat(Math.max(0, width - visibleWidth(line) - visibleWidth(count) - 8));
+	const [left, right] = open ? ["╭─", "─╮"] : ["╰─", "─╯"];
+	// More tasks than a narrow terminal has room for must not wrap.
+	return truncateToWidth(`${paint(left)} ${line} ${paint(rule)} ${theme.fg("muted", count)} ${paint(right)}`, width, "");
 }
 
 // Pi's fullscreen layout is a stack of the transcript and the input dock, and
@@ -223,6 +227,52 @@ export default function (pi: ExtensionAPI) {
 	let tasks: Task[] = [];
 	let ui: TUI | undefined;
 
+	// The list is shown while Pi works on it. A run that ends with tasks still
+	// open (interrupted, or stopped to ask) drops it: the next run sends its own.
+	let running = false;
+	let ticker: ReturnType<typeof setInterval> | undefined;
+	const open = () => running && tasks.some((task) => task.status !== "done");
+	pi.on("agent_start", () => {
+		running = true;
+		clearInterval(ticker);
+		// The times on the bar move on by themselves.
+		ticker = setInterval(() => open() && ui?.requestRender(), 1000);
+	});
+	pi.on("agent_settled", () => {
+		running = false;
+		clearInterval(ticker);
+		tasks = [];
+		timing = undefined;
+		ui?.requestRender();
+	});
+	pi.on("session_shutdown", () => clearInterval(ticker));
+
+	// " · 3:12 · ~5m left": how long the list has been worked on and how long
+	// the rest takes. The model says how many minutes it expects each task to
+	// take; once a task is done, those figures only weigh the tasks against
+	// each other and the pace comes from the finished ones.
+	let timing: { start: number; skipped: number; lastDone: number; done: number } | undefined;
+	const weight = (wanted: (task: Task) => boolean) =>
+		tasks.filter(wanted).reduce((sum, task) => sum + (task.minutes && task.minutes > 0 ? task.minutes : 1), 0);
+	const isDone = (task: Task) => task.status === "done";
+	const clock = () => {
+		const done = tasks.filter(isDone).length;
+		// Tasks that were done before the clock started say nothing about the pace.
+		timing ??= { start: Date.now(), skipped: weight(isDone), lastDone: Date.now(), done };
+		if (done > timing.done) timing.lastDone = Date.now();
+		timing.done = done;
+	};
+	const times = () => {
+		if (!timing) return "";
+		const seconds = Math.floor((Date.now() - timing.start) / 1000);
+		const elapsed = ` · ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+		const finished = weight(isDone) - timing.skipped;
+		if (finished <= 0 && !tasks.some((task) => task.minutes)) return elapsed;
+		const pace = finished > 0 ? (timing.lastDone - timing.start) / finished : 60_000;
+		const left = pace * weight((task) => !isDone(task)) - (Date.now() - timing.lastDone);
+		return `${elapsed} · ${left < 60_000 ? "<1m" : `~${Math.round(left / 60_000)}m`} left`;
+	};
+
 	// The bar renders no line, and so takes no row, while no task is open. It
 	// is registered as a widget, which is where it shows (above the editor)
 	// when the row at the top is not to be had.
@@ -233,15 +283,16 @@ export default function (pi: ExtensionAPI) {
 		const bar: Component = {
 			render: (width) => {
 				let lines: string[] = [];
-				if (!tasks.some((task) => task.status !== "done")) {
+				if (!open()) {
 					dropped = false;
 				} else if (!dropped) {
-					lines = [taskBar(tasks, width, theme)];
+					lines = [taskBar(tasks, width, theme, times())];
 				} else {
 					const list = tasks.map((task) => taskLine(task, theme));
-					const boxWidth = Math.min(width, Math.max(...list.map((line) => visibleWidth(line))) + 4);
-					lines = [taskBar(tasks, width, theme), ...frame(list, boxWidth, (text) => theme.fg("borderAccent", text))];
+					lines = [taskBar(tasks, width, theme, times(), true), ...frame(list, width, (text) => theme.fg("border", text)).slice(1)];
 				}
+				// An empty row sets the bar off from the transcript that scrolls under it.
+				if (lines.length > 0 && atTop()) lines.push("");
 				if (lines.length !== rendered.length || lines.some((line, i) => line !== rendered[i])) rendered = lines;
 				return rendered;
 			},
@@ -368,12 +419,14 @@ export default function (pi: ExtensionAPI) {
 		promptGuidelines: [
 			"The user does not see your thinking, only the tasks list. Before work that needs more than a few tool calls, call tasks with three to seven short tasks and mark the first one active.",
 			"Call tasks again when you start the next task or the plan changes, in the same message as the first tool call of that task. Mark every task done when you finish.",
+			"Give each task your estimate in minutes; the user sees the time left. Correct the estimates of the tasks ahead when you learn more.",
 		],
 		parameters: Type.Object({
 			tasks: Type.Array(
 				Type.Object({
 					title: Type.String({ description: "A few words, imperative" }),
 					status: StringEnum(["pending", "active", "done"] as const),
+					minutes: Type.Optional(Type.Number({ description: "How long you expect the task to take you, in minutes" })),
 				}),
 			),
 		}),
@@ -381,6 +434,7 @@ export default function (pi: ExtensionAPI) {
 
 		async execute(_toolCallId, params) {
 			tasks = params.tasks;
+			clock();
 			showTasks();
 			return { content: [{ type: "text", text: "Task list updated" }], details: { tasks } };
 		},

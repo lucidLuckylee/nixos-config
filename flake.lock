@@ -165,6 +165,22 @@
         "type": "github"
       }
     },
+    "pi-claude-code": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1797923465,
+        "narHash": "sha256-a7D5xoe3qR78z4gm9hH2hTcVgMLyNrABTYtef21W4+k=",
+        "owner": "earendil-works",
+        "repo": "pi-claude-code",
+        "rev": "53f46bb5f05ac97c01f077b5bc7b6bb765ce415f",
+        "type": "github"
+      },
+      "original": {
+        "owner": "earendil-works",
+        "repo": "pi-claude-code",
+        "type": "github"
+      }
+    },
     "root": {
       "inputs": {
         "fenix": "fenix",
@@ -172,7 +188,8 @@
         "nix-darwin": "nix-darwin",
         "nixpkgs": "nixpkgs",
         "nixpkgs-cli": "nixpkgs-cli",
-        "nvim": "nvim"
+        "nvim": "nvim",
+        "pi-claude-code": "pi-claude-code"
       }
     },
     "rust-analyzer-src": {

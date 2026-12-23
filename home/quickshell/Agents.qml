@@ -43,4 +43,31 @@ Singleton {
     function focus(session) {
         I3.dispatch("[pid=" + session.window + "] focus");
     }
+
+    // A prompt for a session goes to its inbox socket (home/agents/pi/inbox.ts).
+    function say(session, text) {
+        outbox.pending = JSON.stringify({ text: text }) + "\n";
+        outbox.path = Quickshell.env("XDG_RUNTIME_DIR") + "/pi-inbox/" + session.pid + ".sock";
+        outbox.connected = true;
+    }
+
+    Socket {
+        id: outbox
+        property string pending: ""
+        onConnectedChanged: {
+            if (!connected) return;
+            write(pending);
+            flush();
+            connected = false;
+        }
+    }
+
+    // The microphone: the first call records, the next one transcribes what
+    // was said and sends it to the session the recording was started for
+    // (home/agents/pi/pi-send.py).
+    property bool listening: false
+    function listen(session) {
+        listening = !listening;
+        I3.dispatch("exec pi-send --to " + session.pid + " --voice");
+    }
 }

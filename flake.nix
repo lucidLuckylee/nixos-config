@@ -19,9 +19,13 @@
 
     # Track the coding agent CLIs independently of the system package pin.
     nixpkgs-cli.url = "github:NixOS/nixpkgs/master";
+
+    # Pi provider that runs on the Claude subscription through Claude Code.
+    pi-claude-code.url = "github:earendil-works/pi-claude-code";
+    pi-claude-code.flake = false;
   };
 
-  outputs = { nixpkgs, home-manager, nix-darwin, nvim, fenix, nixpkgs-cli, ... }:
+  outputs = { nixpkgs, home-manager, nix-darwin, nvim, fenix, nixpkgs-cli, pi-claude-code, ... }:
     let
       system = "x86_64-linux";
       cliOverlay = _: prev:
@@ -35,6 +39,7 @@
 
       sharedModule = {
         _module.args = { inherit nvim; };
+        home-manager.extraSpecialArgs = { inherit pi-claude-code; };
         nixpkgs.overlays = [ fenix.overlays.default cliOverlay ];
       };
       mkNixos = host: nixpkgs.lib.nixosSystem {

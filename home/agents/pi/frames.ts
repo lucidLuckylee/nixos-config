@@ -4,6 +4,10 @@
 // leaves the panel backgrounds empty, so the boxes are all there is. Pi's
 // footer moves into the editor box's edges: the model on the top one; the
 // folder, the usage and a context meter on the bottom one.
+import { execFile } from "node:child_process";
+import { readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
 	BashExecutionComponent,
 	CustomEditor,
@@ -150,8 +154,77 @@ function ruleWithLabels(
 	return paint("─") + line.start + paint("─".repeat(Math.max(0, line.room))) + line.end + paint("─");
 }
 
+// How much of the Claude subscription's 5-hour and weekly windows is used.
+// Claude Code reports it with every reply, so the sessions share the latest
+// report in a file, and when that is older than ten minutes a session asks
+// for a new one with a reply of a few tokens from the smallest model.
+type Limits = Record<string, { utilization?: number; resetsAt?: number } | undefined>;
+const LIMITS_FILE = join(process.env.XDG_RUNTIME_DIR ?? tmpdir(), "pi-limits.json");
+const LIMITS_MAX_AGE = 10 * 60_000;
+// Nerd Font marks for the two windows: an hourglass (nf-md-timer_sand) for the
+// 5 hours and a week's calendar (nf-md-calendar_week) for the 7 days.
+const HOURGLASS = "\u{f051f}";
+const WEEK = "\u{f0a33}";
+
+function subscriptionLimits(onChange: () => void) {
+	let known: { at: number; windows: Limits } | undefined;
+	let asked = 0;
+	const save = (windows: Limits) => {
+		known = { at: Date.now(), windows };
+		writeFileSync(LIMITS_FILE, JSON.stringify(known));
+		onChange();
+	};
+	const ask = () => {
+		asked = Date.now();
+		// As in web-search.ts: nothing of the user's setup, and no API key.
+		const { ANTHROPIC_API_KEY: _key, ...env } = process.env;
+		execFile(
+			"claude",
+			[
+				"-p", ".",
+				"--model", "claude-haiku-5-5",
+				"--system-prompt", "Reply with OK.",
+				"--tools", "",
+				"--setting-sources", "",
+				"--strict-mcp-config",
+				"--disable-slash-commands",
+				"--no-session-persistence",
+				"--output-format", "stream-json",
+				"--verbose",
+			],
+			{ cwd: tmpdir(), env },
+			(_error, stdout) => {
+				const line = stdout.split("\n").find((line) => line.includes('"rate_limit_event"'));
+				const windows = line && JSON.parse(line).rate_limit_info?.unifiedWindows;
+				if (windows) save(windows);
+			},
+		);
+	};
+	return {
+		get: () => known?.windows,
+		save,
+		// Another session's report, or a new one when all are old.
+		refresh(mayAsk: boolean) {
+			try {
+				const shared = JSON.parse(readFileSync(LIMITS_FILE, "utf8"));
+				if (shared.at > (known?.at ?? 0)) {
+					known = shared;
+					onChange();
+				}
+			} catch {}
+			if (mayAsk && Date.now() - Math.max(known?.at ?? 0, asked) > LIMITS_MAX_AGE) ask();
+		},
+	};
+}
+
 // Pi's footer, as labels for the editor's edges.
-function footerEdges(pi: ExtensionAPI, ctx: ExtensionContext, tui: TUI, branch: () => string | null): Edges {
+function footerEdges(
+	pi: ExtensionAPI,
+	ctx: ExtensionContext,
+	tui: TUI,
+	branch: () => string | null,
+	limits: () => Limits | undefined,
+): Edges {
 	const theme = () => ctx.ui.theme;
 	const dim = (text: string) => theme().fg("dim", text);
 
@@ -203,7 +276,19 @@ function footerEdges(pi: ExtensionAPI, ctx: ExtensionContext, tui: TUI, branch: 
 			const place = `${cwd}${branch() ? ` (${branch()})` : ""}${name ? ` • ${name}` : ""}`;
 
 			const used = usage();
-			const tokens = [
+			// On the subscription the tokens cost nothing; what counts is how
+			// much of the 5-hour and the weekly limit is used.
+			const subscription = ctx.model?.provider === "claude-code";
+			const limit = (name: string, window: string) => {
+				const share = limits()?.[window]?.utilization;
+				if (share === undefined) return "";
+				// A short meter like the context's, in place of a number.
+				return `${dim(name)} ${meter(share * 100, 8, theme())}`;
+			};
+			// When the 5-hour window starts over, as a time of day.
+			const reset = (limits()?.five_hour?.resetsAt ?? 0) * 1000;
+			const resets = reset > Date.now() ? dim(` ↻ ${new Date(reset).toTimeString().slice(0, 5)}`) : "";
+			const tokens = subscription ? [] : [
 				used.input && `↑${compact(used.input)}`,
 				used.output && `↓${compact(used.output)}`,
 				used.cacheRead && `R${compact(used.cacheRead)}`,
@@ -223,10 +308,11 @@ function footerEdges(pi: ExtensionAPI, ctx: ExtensionContext, tui: TUI, branch: 
 				{ place: dim(truncateToWidth(place, Math.max(10, Math.floor(width / 3)), "…")) },
 				{
 					tokens: tokens.length ? dim(tokens.join(" ")) : "",
-					cost: used.cost ? lit("cost", `$${used.cost.toFixed(3)}`) : "",
+					limits: subscription ? [limit(HOURGLASS, "five_hour") && limit(HOURGLASS, "five_hour") + resets, limit(WEEK, "seven_day")].filter(Boolean).join(dim(" · ")) : "",
+					cost: used.cost && !subscription ? lit("cost", `$${used.cost.toFixed(3)}`) : "",
 					context: `${meter(percent ?? 0, 16, theme())} ${tone === "dim" ? lit("context", level) : theme().fg(tone, level)}`,
 				},
-				["tokens", "place", "cost"],
+				["tokens", "place", "cost", "limits"],
 				paint,
 			);
 		},
@@ -444,6 +530,8 @@ function frameDialogs(slot: Container, theme: () => Theme) {
 
 export default function (pi: ExtensionAPI) {
 	let slot: Container | undefined;
+	let limits: ReturnType<typeof subscriptionLimits> | undefined;
+	let limitsTimer: ReturnType<typeof setInterval> | undefined;
 
 	pi.on("session_start", (_event, ctx) => {
 		if (ctx.mode !== "tui") return;
@@ -466,9 +554,20 @@ export default function (pi: ExtensionAPI) {
 		let editor: FramedEditor | undefined;
 		ctx.ui.setEditorComponent((tui, theme, keybindings) => {
 			ui = tui;
-			editor = new FramedEditor(tui, theme, keybindings, footerEdges(pi, ctx, tui, () => footer?.getGitBranch() ?? null));
+			editor = new FramedEditor(
+				tui,
+				theme,
+				keybindings,
+				footerEdges(pi, ctx, tui, () => footer?.getGitBranch() ?? null, () => limits?.get()),
+			);
 			return editor;
 		});
+		limits = subscriptionLimits(() => ui?.requestRender());
+		const refresh = () => limits?.refresh(ctx.model?.provider === "claude-code");
+		refresh();
+		clearInterval(limitsTimer);
+		limitsTimer = setInterval(refresh, 60_000);
+		limitsTimer.unref();
 		// The editor is in place now, in the container the dialogs are shown in.
 		slot = ui?.children.find(
 			(child): child is Container => child instanceof Container && child.children.includes(editor!),
@@ -494,7 +593,13 @@ export default function (pi: ExtensionAPI) {
 		);
 	});
 
+	pi.on("message_end", (event) => {
+		const report = (event.message as any).diagnostics?.find((d: any) => d.type === "claude-code.rate-limit");
+		if (report?.details?.unifiedWindows) limits?.save(report.details.unifiedWindows);
+	});
+
 	pi.on("session_shutdown", () => {
+		clearInterval(limitsTimer);
 		for (const { prototype } of [UserMessageComponent, BashExecutionComponent] as any[]) {
 			if (prototype[original]) prototype.render = prototype[original];
 		}

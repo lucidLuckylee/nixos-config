@@ -1,7 +1,7 @@
 # How the coding agents behave: Claude Code's settings, global memory and
 # output style, and the settings and global instructions of Codex and Pi.
 # MCP servers for all three live in mcp.nix.
-{ pkgs, lib, config, ... }:
+{ pkgs, lib, config, pi-claude-code, ... }:
 let
   plansRepo = "git@github.com:lucidLuckylee/plans.git";
   plansDir = "${config.home.homeDirectory}/Plans";
@@ -20,6 +20,53 @@ let
       timeout = 30;
     }];
   }];
+
+  # Sends a typed or a spoken prompt to a Pi session; see agents/pi/pi-send.py
+  # and inbox.ts. The bar's Pi menu has the button for speech, and holding
+  # Space in Pi dictates (voice.ts). Speech is transcribed on this machine by
+  # Parakeet, which knows English and German among others and takes about a
+  # second for a sentence on the laptop, a sixth of what whisper's `small` took.
+  voiceModel = pkgs.fetchurl {
+    url = "https://huggingface.co/ggml-org/parakeet-GGUF/resolve/main/ggml-parakeet-tdt-0.6b-v3-q8_0.bin";
+    sha256 = "4d64e9e96c2792186d072fde0034df0ad670cf680a2f53069052ead827fd600e";
+  };
+  # parakeet-cli of nixpkgs crashes on start (a ggml assertion): it is built
+  # against llama-cpp's ggml. With whisper.cpp's own ggml it runs, and that one
+  # has to be told to use AVX2, which nixpkgs leaves off. Without SDL the
+  # example that needs llama-cpp is not built.
+  parakeet = (pkgs.whisper-cpp.override { withSDL = false; }).overrideAttrs (old: {
+    cmakeFlags = builtins.filter (flag: !lib.hasInfix "WHISPER_USE_SYSTEM_LLAMA" flag) old.cmakeFlags ++ [
+      "-DGGML_NATIVE=OFF" "-DGGML_AVX=ON" "-DGGML_AVX2=ON" "-DGGML_FMA=ON" "-DGGML_F16C=ON" "-DGGML_BMI2=ON"
+    ];
+    doInstallCheck = false;
+  });
+  piSend = pkgs.writeShellApplication {
+    name = "pi-send";
+    runtimeInputs = [ pkgs.python3 pkgs.pipewire parakeet ];
+    text = ''PI_VOICE_MODEL=${voiceModel} exec python3 ${./agents/pi/pi-send.py} "$@"'';
+  };
+
+  # Reads text from stdin out loud, for speak.ts. Piper runs on this machine;
+  # it needs three seconds to start and is faster than speech after that.
+  # Piper looks for the voice's config next to it, whatever -c says.
+  piperVoice = pkgs.linkFarm "piper-voice" (map (suffix: {
+    name = "voice${suffix}";
+    path = pkgs.fetchurl {
+      url = "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium/en_US-lessac-medium${suffix}";
+      sha256 = {
+        ".onnx" = "5efe09e69902187827af646e1a6e9d269dee769f9877d17b16b1b46eeaaf019f";
+        ".onnx.json" = "efe19c417bed055f2d69908248c6ba650fa135bc868b0e6abb3da181dab690a0";
+      }.${suffix};
+    };
+  }) [ ".onnx" ".onnx.json" ]);
+  piSpeak = pkgs.writeShellApplication {
+    name = "pi-speak";
+    runtimeInputs = [ pkgs.piper-tts pkgs.pipewire ];
+    text = ''
+      piper -m ${piperVoice}/voice.onnx --output-raw 2> /dev/null \
+        | pw-play --rate 22050 --channels 1 --format s16 --raw -
+    '';
+  };
 
   # ── Claude Code global settings (merged into ~/.claude/settings.json) ──
   claudeSettings = {
@@ -90,14 +137,16 @@ in {
     };
   };
 
-  # Laptop and desktop only, billed per token against the Claude API.
+  # Laptop and desktop only. The anthropic provider bills per token against the
+  # Claude API, claude-code (extension below) uses the Claude subscription.
   programs.pi-coding-agent = {
     enable = pkgs.stdenv.hostPlatform.isLinux;
     # Pi writes its own preferences to settings.json, so it stays writable.
     mutableSettings = true;
     settings = {
-      defaultProvider = "anthropic";
-      defaultModel = "claude-opus-5-6";
+      defaultProvider = "claude-code";
+      defaultModel = "claude-fable-5-2";
+      defaultThinkingLevel = "xhigh";
       # Ghostty draws a progress bar on the surface while Pi works.
       terminal.showTerminalProgress = true;
       # task-tree.ts shows the task list instead; Ctrl+T brings thinking back.
@@ -180,10 +229,74 @@ in {
     source = ./agents/pi/presence.ts;
   };
 
-  # A web_search tool that runs on the Anthropic key; see the file's header.
+  # A click on an image opens it in imv; see the file's header. The binds are
+  # what a browser's lightbox would do.
+  home.file.".pi/agent/extensions/image-view.ts" = lib.mkIf config.programs.pi-coding-agent.enable {
+    source = ./agents/pi/image-view.ts;
+  };
+  xdg.configFile."imv/config" = lib.mkIf config.programs.pi-coding-agent.enable {
+    text = ''
+      [binds]
+      <Ctrl+plus> = zoom 1
+      <Ctrl+minus> = zoom -1
+      <Ctrl+0> = reset
+      <Escape> = quit
+    '';
+  };
+
+  # A choose tool: the model offers follow-ups as a list with checkboxes.
+  home.file.".pi/agent/extensions/choose.ts" = lib.mkIf config.programs.pi-coding-agent.enable {
+    source = ./agents/pi/choose.ts;
+  };
+
+  # A subagent tool: side tasks go to a headless Pi; see the file's header.
+  home.file.".pi/agent/extensions/subagent.ts" = lib.mkIf config.programs.pi-coding-agent.enable {
+    source = ./agents/pi/subagent.ts;
+  };
+
+  # Prompts from outside the terminal: the bar's Pi menu sends what is typed
+  # or said there to a session (quickshell/AgentsMenu.qml); pi-send does the
+  # same from a shell.
+  home.file.".pi/agent/extensions/inbox.ts" = lib.mkIf config.programs.pi-coding-agent.enable {
+    source = ./agents/pi/inbox.ts;
+  };
+  home.packages = lib.mkIf config.programs.pi-coding-agent.enable [ piSend piSpeak ];
+
+  # Hold Space in Pi's editor to dictate into it; pi-send listens and transcribes.
+  home.file.".pi/agent/extensions/voice.ts" = lib.mkIf config.programs.pi-coding-agent.enable {
+    source = ./agents/pi/voice.ts;
+  };
+
+  # A web_search tool that runs on the Claude subscription; see the file's header.
   home.file.".pi/agent/extensions/web-search.ts" = lib.mkIf config.programs.pi-coding-agent.enable {
     source = ./agents/pi/web-search.ts;
   };
+
+  # The claude-code provider: Claude models on the subscription Claude Code is
+  # logged into (`claude auth login`), next to the API-billed anthropic ones.
+  home.file.".pi/agent/extensions/claude-code" = lib.mkIf config.programs.pi-coding-agent.enable {
+    source = pi-claude-code;
+  };
+
+  # /speak has Pi read its answers out loud.
+  home.file.".pi/agent/extensions/speak.ts" = lib.mkIf config.programs.pi-coding-agent.enable {
+    source = ./agents/pi/speak.ts;
+  };
+
+  # A reload tool, so Pi picks up a change to these files without /reload, and
+  # a rebuild that changed any of them tells the open sessions the same.
+  home.file.".pi/agent/extensions/reload.ts" = lib.mkIf config.programs.pi-coding-agent.enable {
+    source = ./agents/pi/reload.ts;
+  };
+  home.activation.reloadPi = lib.mkIf config.programs.pi-coding-agent.enable (
+    lib.hm.dag.entryAfter [ "linkGeneration" ] ''
+      if [[ -v oldGenPath ]] && ! ${pkgs.diffutils}/bin/diff -rq \
+          "$oldGenPath/home-files/.pi/agent" "$newGenPath/home-files/.pi/agent" > /dev/null 2>&1; then
+        # The activation service has no session environment.
+        XDG_RUNTIME_DIR="''${XDG_RUNTIME_DIR:-/run/user/$(id -u)}" run ${piSend}/bin/pi-send --reload || true
+      fi
+    ''
+  );
 
   # sudo asks for approval and the password in a Pi dialog; see the file's header.
   home.file.".pi/agent/extensions/sudo.ts" = lib.mkIf config.programs.pi-coding-agent.enable {
