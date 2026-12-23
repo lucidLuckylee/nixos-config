@@ -147,9 +147,14 @@ in {
   # enabled in the system config (hardware.bluetooth), not here.
   home.packages = [ pkgs.quickshell ];
 
-  # Mod+d opens the launcher in the bar.
-  wayland.windowManager.sway.config.menu =
-    "${pkgs.quickshell}/bin/quickshell ipc --path ${configDir}/shell.qml call launcher toggle";
+  # Mod+d opens the launcher in the bar. The running bar is addressed by its
+  # process, not by its config's store path: that changes with every rebuild,
+  # and a Sway that missed the reload kept a binding to a bar that was gone.
+  wayland.windowManager.sway.config.menu = "${pkgs.writeShellScript "launcher-toggle" ''
+    exec ${pkgs.quickshell}/bin/quickshell ipc \
+      --pid "$(${pkgs.systemd}/bin/systemctl --user show -p MainPID --value quickshell)" \
+      call launcher toggle
+  ''}";
 
   # Include the config store path in ExecStart so Home Manager restarts the
   # service whenever a QML component changes.
