@@ -38,9 +38,15 @@ Item {
         height: 22
         anchors.verticalCenter: parent.verticalCenter
 
-        color: Qt.alpha(Theme.background, 0.35)
-        border.width: 1
-        border.color: Qt.alpha(Theme.primary, 0.35)
+        color: "transparent"
+
+        Rectangle {
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            height: 1
+            color: Qt.alpha(Theme.warm, 0.6)
+        }
 
         TextInput {
             id: field
@@ -98,7 +104,7 @@ Item {
             required property string modelData
             required property int index
 
-            width: Math.max(24, label.implicitWidth + 14)
+            width: Math.max(24, Math.ceil(label.implicitWidth) + 14)
             height: list.height
 
             Label {

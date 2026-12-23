@@ -70,7 +70,6 @@ MenuPage {
                 anchors.leftMargin: Tokens.spacing.medium
                 anchors.verticalCenter: parent.verticalCenter
                 text: String.fromCodePoint(0xf033e)  // md-lock
-                color: Theme.primary
             }
 
             TextInput {
@@ -83,9 +82,9 @@ MenuPage {
                 clip: true
 
                 echoMode: TextInput.Password
-                color: Theme.primary
-                selectionColor: Theme.primary
-                selectedTextColor: Theme.background
+                color: Ink.text
+                selectionColor: Ink.mark
+                selectedTextColor: Ink.marked
                 font.family: Theme.fontFamily
                 font.pixelSize: Tokens.fontSize.small
 

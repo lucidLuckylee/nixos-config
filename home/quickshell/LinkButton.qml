@@ -12,9 +12,8 @@ Icon {
 
     text: String.fromCodePoint(connected ? 0xf0338    // md-link-off
                                          : 0xf0337)   // md-link
-    color: busy ? Theme.warm
-         : connected ? Theme.primary
-         : (hover.hovered ? Theme.background : Qt.alpha(Theme.background, 0.6))
+    color: connected ? Ink.mark
+         : Qt.alpha(Ink.text, busy || hover.hovered ? 1 : 0.6)
     leftPadding: Tokens.spacing.extraSmall
     rightPadding: Tokens.spacing.extraSmall
 

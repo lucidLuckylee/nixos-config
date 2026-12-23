@@ -13,14 +13,19 @@ ShellRoot {
 
             MenuController {
                 id: menus
+                hoverOpens: Mode.zoomedOut
                 shapeHovered: bar.shapeHovered
                 pointerPressed: bar.pointerPressed
-                plainPillHovered: bar.plainPillHovered
                 pinned: Pinentry.pending && Pinentry.screen === shell.modelData.name
                     ? "pinentry" : bar.typingMenu
             }
 
             EdgeGlow { modelData: shell.modelData }
+            Reserve {
+                modelData: shell.modelData
+                top: bar.barHeight
+                side: bar.edges
+            }
             LauncherDismiss {
                 modelData: shell.modelData
                 hole: bar.launcherRect
@@ -32,6 +37,8 @@ ShellRoot {
 
                 openMenu: menus.openMenu
                 shown: menus.shown
+                staged: menus.staged
+                onDismissed: menus.dismiss()
                 onPillHover: (name, hovered) => menus.hover(name, hovered)
                 onPillActivated: name => menus.toggle(name)
             }

@@ -81,7 +81,7 @@ MenuPage {
                 anchors.verticalCenter: parent.verticalCenter
 
                 text: Status.volumeText(menu.audio)
-                color: Qt.alpha(Theme.background, menu.muted ? 0.6 : 1)
+                color: Qt.alpha(Ink.text, menu.muted ? 0.6 : 1)
                 font.pixelSize: Tokens.fontSize.larger
 
                 Behavior on color { CAnim { motion: Motion.fastEffect } }
@@ -111,27 +111,22 @@ MenuPage {
             // Limit direct adjustments to 100%, even if another mixer enabled amplification.
             function setFrom(x) {
                 if (!menu.audio) return;
-                const span = Math.max(1, width - 2);
-                menu.audio.volume = Math.max(0, Math.min(1, (x - 1) / span));
+                menu.audio.volume = Math.max(0, Math.min(1, x / Math.max(1, width)));
             }
 
+            // A flat track with the level on it.
             Rectangle {
-                anchors.fill: parent
-                color: "transparent"
-                border.width: 1
+                anchors.verticalCenter: parent.verticalCenter
+                width: parent.width
+                height: 6
+                color: Qt.alpha(Ink.text, grab.containsMouse || grab.pressed ? 0.3 : 0.2)
 
-                border.color: Qt.alpha(Theme.background,
-                    grab.containsMouse || grab.pressed ? 0.8 : 0.45)
-
-                Behavior on border.color { CAnim { motion: Motion.fastEffect } }
+                Behavior on color { CAnim { motion: Motion.fastEffect } }
 
                 Rectangle {
-                    x: 1
-                    y: 1
-                    height: parent.height - 2
-                    width: Math.round((parent.width - 2) * level.fraction)
-
-                    color: Qt.alpha(Theme.background, menu.muted ? 0.3 : 1)
+                    height: parent.height
+                    width: Math.round(parent.width * level.fraction)
+                    color: Qt.alpha(Ink.mark, menu.muted ? 0.3 : 1)
 
                     Behavior on color { CAnim { motion: Motion.fastEffect } }
 
@@ -182,7 +177,7 @@ MenuPage {
 
                     Icon {
                         text: menu.outputGlyph(row.modelData)
-                        color: row.current ? Theme.primary : Qt.alpha(Theme.background, 0.75)
+                        color: row.current ? Ink.mark : Qt.alpha(row.tone, 0.75)
                         Behavior on color { CAnim { motion: Motion.fastEffect } }
                     }
 
@@ -190,8 +185,9 @@ MenuPage {
                         Layout.fillWidth: true
                         Layout.leftMargin: Tokens.spacing.extraSmall
                         text: menu.outputName(row.modelData)
+                        font.bold: row.current
                         elide: Text.ElideMiddle
-                        color: row.current ? Theme.primary : Theme.background
+                        color: row.current ? Ink.mark : row.tone
                     }
                 }
             }

@@ -1,9 +1,9 @@
-// A Nerd Font glyph, dark on the lit pane by default.
+// A Nerd Font glyph in the menu style.
 
 import QtQuick
 
 Text {
-    color: Theme.background
+    color: Ink.text
     font.family: Theme.iconFont
     font.pixelSize: Tokens.fontSize.normal
 }

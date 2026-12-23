@@ -1,4 +1,5 @@
-// Compact icon button for menu actions and toggles.
+// Compact icon button for menu actions and toggles: a glyph, in the accent
+// while it is on.
 
 import QtQuick
 
@@ -18,29 +19,11 @@ Item {
     opacity: available ? 1 : 0.35
     Behavior on opacity { Anim { motion: Motion.fastEffect } }
 
-    Rectangle {
-        anchors.fill: parent
-
-        color: chip.active
-            ? "transparent"
-            : tap.pressed ? Qt.alpha(Theme.background, 0.24)
-            : (hover.hovered && chip.available ? Qt.alpha(Theme.background, 0.14) : "transparent")
-        border.width: 1
-        border.color: Qt.alpha(Theme.background, chip.active ? 1 : 0.45)
-
-        Behavior on color { CAnim { motion: Motion.fastEffect } }
-        Behavior on border.color { CAnim { motion: Motion.fastEffect } }
-    }
-
-    Frame {
-        anchors.fill: parent
-        shown: chip.active
-    }
-
     Icon {
         anchors.centerIn: parent
         text: chip.glyph
-        color: chip.active ? Theme.primary : Qt.alpha(Theme.background, 0.8)
+        color: chip.active || tap.pressed ? Ink.mark
+            : Qt.alpha(Ink.text, hover.hovered && chip.available ? 1 : 0.7)
 
         Behavior on color { CAnim { motion: Motion.fastEffect } }
         Pulse on opacity {

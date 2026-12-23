@@ -120,7 +120,15 @@ let
     }
   '';
 
-  # Assemble all QML components and generated singletons in one directory.
+  sources = suffix: lib.filterAttrs (file: type: type == "regular" && lib.hasSuffix suffix file)
+    (builtins.readDir ./quickshell);
+
+  # Qt loads fragment shaders in its own compiled form.
+  shader = file: pkgs.runCommand "${file}.qsb" { } ''
+    ${pkgs.qt6.qtshadertools}/bin/qsb --glsl "100 es,120,150" -o $out ${./quickshell + "/${file}"}
+  '';
+
+  # Assemble all QML components, shaders and generated singletons in one directory.
   configDir = pkgs.linkFarm "quickshell-config" ([
     { name = "Theme.qml"; path = themeQml; }
     { name = "Paths.qml"; path = pathsQml; }
@@ -128,8 +136,11 @@ let
   ] ++ lib.mapAttrsToList (file: _: {
     name = file;
     path = ./quickshell + "/${file}";
-  }) (lib.filterAttrs (file: type: type == "regular" && lib.hasSuffix ".qml" file)
-       (builtins.readDir ./quickshell)));
+  }) (sources ".qml")
+  ++ lib.mapAttrsToList (file: _: {
+    name = "${file}.qsb";
+    path = shader file;
+  }) (sources ".frag"));
 in {
   # Quickshell talks to BlueZ over D-Bus through its Quickshell.Bluetooth
   # module; nothing else is needed on the Quickshell side. The daemon itself is

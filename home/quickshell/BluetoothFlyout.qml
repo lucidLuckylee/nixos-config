@@ -97,7 +97,7 @@ MenuPage {
                 Layout.preferredHeight: Tokens.size.row
                 verticalAlignment: Text.AlignVCenter
                 visible: menu.devices.length === 0
-                color: Qt.alpha(Theme.background, 0.7)
+                color: Qt.alpha(Ink.text, 0.7)
                 text: menu.adapter && menu.adapter.discovering
                     ? "scanning…" : "no devices"
             }

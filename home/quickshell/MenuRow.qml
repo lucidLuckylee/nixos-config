@@ -1,4 +1,4 @@
-// A list row in a menu: a hover wash, the glowing frame while `current`, and a
+// A list row in a menu: its text in the accent while `current`, brighter under the pointer, and a
 // staggered pop-in each time the menu opens. Rows recreated by a model update
 // while the menu is already open appear in place instead of popping in again.
 
@@ -17,6 +17,8 @@ Item {
     // A clickable row reports clicks anywhere on it.
     property bool clickable: false
     readonly property alias hovered: hover.hovered
+    // What the row's text is drawn in unless it is current.
+    readonly property color tone: clickable && hoverable && hover.hovered ? Theme.textBright : Ink.text
 
     signal clicked()
 
@@ -46,19 +48,6 @@ Item {
         }
     }
 
-    Rectangle {
-        anchors.fill: parent
-        color: !row.current && row.hoverable && hover.hovered
-            ? Qt.alpha(Theme.background, 0.10) : "transparent"
-
-        Behavior on color { CAnim { motion: Motion.fastEffect } }
-    }
-
-    Frame {
-        anchors.fill: parent
-        shown: row.current
-    }
-
     HoverHandler {
         id: hover
         cursorShape: row.clickable ? Qt.PointingHandCursor : Qt.ArrowCursor
@@ -68,11 +57,10 @@ Item {
         onTapped: row.clicked()
     }
 
-    // Clear the frame's four-pixel glow on both sides.
     RowLayout {
         id: layout
         anchors.fill: parent
-        anchors.leftMargin: Tokens.spacing.medium
+        anchors.leftMargin: Tokens.spacing.small
         anchors.rightMargin: Tokens.spacing.small
         spacing: Tokens.spacing.small
     }

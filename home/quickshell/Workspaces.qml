@@ -1,4 +1,4 @@
-// Workspaces for one monitor, with a shared sliding focus highlight.
+// Workspaces for one monitor: the focused one in the accent, an urgent one in the alarm colour.
 
 import QtQuick
 import Quickshell.I3
@@ -8,7 +8,7 @@ Item {
 
     required property string monitor
 
-    implicitWidth: chips.width
+    implicitWidth: chips.x + chips.width
 
     // Numbered workspaces come first, followed by the configured named order.
     function rank(ws) {
@@ -22,30 +22,10 @@ Item {
         .filter(ws => ws.monitor && ws.monitor.name === root.monitor)
         .sort((a, b) => root.rank(a) - root.rank(b))
 
-    property Item focusedChip: null
-
-    Rectangle {
-        id: highlight
-        topLeftRadius: 2
-        topRightRadius: 2
-        bottomLeftRadius: 0
-        bottomRightRadius: 0
-        color: Theme.primary
-        opacity: root.focusedChip ? 1 : 0
-        height: parent.height
-        y: 0
-
-        x: root.focusedChip ? root.focusedChip.x : x
-        width: root.focusedChip ? root.focusedChip.width : width
-
-        Behavior on x { Anim { motion: Motion.fastSpatial } }
-        Behavior on width { Anim { motion: Motion.fastSpatial } }
-
-        Behavior on opacity { Anim { motion: Motion.fastEffect } }
-    }
-
     Row {
         id: chips
+        // Clear of the screen's corner; the pills keep as much on the other side.
+        x: Tokens.spacing.medium
         height: parent.height
         spacing: 4
 
@@ -56,37 +36,21 @@ Item {
                 id: chip
                 required property var modelData
 
-                width: Math.max(24, text.implicitWidth + 14)
+                readonly property bool urgent: modelData.urgent && !modelData.focused
+
+                // Whole pixels keep the later chips sharp.
+                width: Math.max(24, Math.ceil(text.implicitWidth) + 14)
                 height: parent.height
-
-                // Refresh the highlight after layout changes as well as focus changes.
-                function claim() {
-                    if (modelData.focused) root.focusedChip = chip;
-                }
-                Component.onCompleted: claim()
-                onXChanged: claim()
-                onWidthChanged: claim()
-
-                Connections {
-                    target: chip.modelData
-                    function onFocusedChanged() { chip.claim(); }
-                }
-
-                Rectangle {
-                    anchors.fill: parent
-                    topLeftRadius: 2
-                    topRightRadius: 2
-                    color: Theme.warm
-                    visible: chip.modelData.urgent && !chip.modelData.focused
-                }
 
                 Icon {
                     id: text
                     anchors.centerIn: parent
                     text: chip.modelData.name
-                    color: chip.modelData.focused ? Theme.hot
-                        : (chip.modelData.urgent ? Theme.background : Theme.warm)
-                    opacity: chip.modelData.focused || chip.modelData.active ? 1 : 0.75
+                    color: chip.modelData.focused ? Theme.primary
+                        : (chip.urgent ? Theme.hot : Theme.warm)
+                    opacity: chip.modelData.focused || chip.modelData.active || chip.urgent ? 1 : 0.75
+
+                    Behavior on color { CAnim { motion: Motion.fastEffect } }
                 }
 
                 TapHandler {

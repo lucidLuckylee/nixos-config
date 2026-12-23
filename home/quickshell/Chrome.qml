@@ -1,13 +1,23 @@
-// Draw the bar highlight, tongue and menu host with bloom around the panel rim.
+// Draw the pane as one fluid shape: the bar's strip, the frame that grows
+// round the screen on the stage and the drawer of an open menu. Track the pill
+// the drawer hangs from, and light it.
 
 import QtQuick
-import QtQuick.Effects
-import QtQuick.Shapes
 
 Item {
     id: chrome
 
     property int barHeight: 28
+
+    // How far the stage is set: 0 is the plain bar, 1 the frame all round.
+    property real stage: 0
+    // The frame's thickness on the stage and the rounding of what it leaves open.
+    readonly property int edge: Tokens.spacing.medium
+    readonly property int ring: Tokens.rounding.largeIncreased
+    // On the stage the windows stand this far apart and from the frame.
+    // SwayFX rounds their corners while they have gaps (see home/linux.nix),
+    // about the same centre as the frame's: by `ring - gap`.
+    readonly property int gap: Tokens.spacing.small
 
     property bool open: false
     property string current: ""
@@ -29,43 +39,28 @@ Item {
         return null;
     }
 
-    // A hovered pill without a menu borrows the tab while no menu is open.
-    readonly property Item hoverPill: {
-        if (!pills) return null;
-        for (let i = 0; i < pills.children.length; i++) {
-            const pill = pills.children[i];
-            if (pill.menu === "" && pill.hovered) return pill;
-        }
-        return null;
-    }
-    readonly property bool hoverTab: hoverPill !== null && !open
-
-    property real tabShow: hoverTab ? 1 : 0
-    Behavior on tabShow { Anim { motion: Motion.fastEffect } }
-
-    // Keep the selected pill red until its indicator finishes fading out.
+    // The pill a menu hangs from is lit in the accent until the drawer is back
+    // in the bar.
     Binding {
         target: chrome.tracked
         property: "highlighted"
-        value: chrome.reveal > 0.01 || chrome.tabShow > 0.01
+        value: chrome.reveal > 0.01
         when: chrome.tracked !== null
         restoreMode: Binding.RestoreBindingOrValue
     }
 
     onCurrentChanged: retarget()
     onOpenChanged: retarget()
-    onHoverPillChanged: retarget()
-    onHoverTabChanged: retarget()
 
     function retarget() {
-        // Leave a closing menu or fading tab where it was.
-        if (!open && !hoverTab) return;
-        const next = hoverTab ? hoverPill : findPill(current);
+        // Leave a closing menu where it was.
+        if (!open) return;
+        const next = findPill(current);
         if (next === tracked) return;
         const fromX = pillX, fromWidth = pillWidth;
         tracked = next;
         slide.stop();
-        if ((reveal > 0.01 || tabShow > 0.01) && next && fromWidth > 0) {
+        if (reveal > 0.01 && next && fromWidth > 0) {
             slideX = fromX - trackedX;
             slideWidth = fromWidth - trackedWidth;
             slide.start();
@@ -84,9 +79,12 @@ Item {
     // MenuPage children live inside the clipped content host.
     default property alias content: hostContent.data
 
-    readonly property int frame: Tokens.spacing.medium
+    // The drawer's own margin round what it holds, and the padding inside that.
+    readonly property int frame: Tokens.spacing.extraSmall
     readonly property int pad: Tokens.padding.medium
-    readonly property int corner: Tokens.rounding.medium
+    readonly property int corner: Tokens.rounding.large
+    // How far apart the drawer and the bar start to flow into each other.
+    readonly property int melt: 20
 
     readonly property int tongueInset: corner + frame
 
@@ -99,21 +97,14 @@ Item {
     readonly property string typingMenu: currentPage && currentPage.typing ? currentPage.name : ""
     readonly property int contentWidth: currentPage ? currentPage.contentWidth : 0
     readonly property int contentHeight: currentPage ? currentPage.contentHeight : 0
-    readonly property int maxContentHeight: {
-        let max = 0;
-        const pages = hostContent.children;
-        for (let i = 0; i < pages.length; i++)
-            max = Math.max(max, pages[i].maxContentHeight);
-        return max;
-    }
 
-    // Leave space for the opening animation to overshoot.
-    readonly property int maxBoxHeight:
-        maxContentHeight + pad * 2 + frame * 2 + 24
-
+    // Each motion below follows its Behavior's own target. A binding on what
+    // triggers the Behavior would update only after the animation has started
+    // and give every change the motion meant for the previous one.
     property real reveal: open ? 1 : 0
     Behavior on reveal {
-        Anim { motion: chrome.open ? Motion.fastSpatial : Motion.standard }
+        id: revealing
+        Anim { motion: revealing.targetValue > 0 ? Motion.fastSpatial : Motion.standard }
     }
 
     // Clamp only the floor so the opening overshoot remains visible.
@@ -124,16 +115,18 @@ Item {
 
     // Shrink without overshoot to avoid squeezing below the new content size.
     Behavior on smoothContentWidth {
+        id: widening
         enabled: chrome.reveal > 0.01
         Anim {
-            motion: chrome.contentWidth < chrome.smoothContentWidth
+            motion: widening.targetValue < chrome.smoothContentWidth
                 ? Motion.standard : Motion.fastSpatial
         }
     }
     Behavior on smoothContentHeight {
+        id: lengthening
         enabled: chrome.reveal > 0.01
         Anim {
-            motion: chrome.contentHeight < chrome.smoothContentHeight
+            motion: lengthening.targetValue < chrome.smoothContentHeight
                 ? Motion.standard : Motion.fastSpatial
         }
     }
@@ -143,13 +136,17 @@ Item {
     readonly property real hostHeight: smoothContentHeight + pad * 2
 
     readonly property real boxWidth: hostWidth + frame * 2
-    readonly property real boxHeight: (hostHeight + frame * 2) * grow
 
-    readonly property real frameV: frame * grow
-    readonly property real hostTop: barHeight + frameV
-    readonly property real hostVisibleHeight: hostHeight * grow
+    // How far the drawer's floor hangs below the bar. It starts inside the
+    // bar, where the two do not flow together yet, so the drawer swells out
+    // of the bar's edge instead of sliding from behind it.
+    readonly property real drop: (hostHeight + frame * 2 + melt) * grow - melt
+    readonly property real boxHeight: Math.max(0, drop)
 
-    // Let the tab inset collapse when its pill or the screen edge leaves no room.
+    readonly property real hostTop: barHeight + frame
+    readonly property real hostVisibleHeight: Math.max(0, drop - frame * 2)
+
+    // Let the drawer's inset collapse when its pill or the screen edge leaves no room.
     readonly property real liveInset:
         Math.max(0, Math.min(tongueInset,
                              Math.min(hostWidth - pillWidth, pillGap - frame)))
@@ -171,160 +168,33 @@ Item {
     // The right edge stays steady when a status label changes width.
     readonly property real pillRight: hostWidth - liveInset - pad
 
-    // The panel's bloom, drawn under the panel itself.
-    MultiEffect {
-        source: panel
-        anchors.fill: panel
-        shadowEnabled: true
-        shadowColor: Theme.primary
-        blurMax: 48
-        shadowBlur: 1.0
-        shadowOpacity: 0.15
-        shadowVerticalOffset: 0
-        shadowHorizontalOffset: 0
-    }
-
-    Shape {
-        id: panel
-        anchors.fill: parent
-        preferredRendererType: Shape.CurveRenderer
-
-        ShapePath {
-            // The panel outline continues the bar's bottom edge around the menu.
-            id: outline
-
-            readonly property real edge: chrome.barHeight - 0.5
-            readonly property real left: chrome.boxX + 0.5
-            readonly property real right: chrome.boxX + chrome.boxWidth - 0.5
-            readonly property real bottom: edge + chrome.boxHeight
-            readonly property real radius: Math.max(0, chrome.boxRadius - 0.5)
-
-            // A lit turquoise pane with a whiter core inside the primary bloom.
-            fillColor: Qt.tint(Theme.panel, Qt.alpha(Theme.primary, 0.2))
-            strokeColor: Qt.lighter(Theme.primary, 1.35)
-            strokeWidth: 1
-
-            startX: -2
-            startY: outline.edge
-            PathLine { x: outline.left; y: outline.edge }
-            PathLine { x: outline.left; y: outline.bottom - outline.radius }
-            PathArc {
-                x: outline.left + outline.radius; y: outline.bottom
-                radiusX: outline.radius; radiusY: outline.radius
-                direction: PathArc.Counterclockwise
-            }
-            PathLine { x: outline.right - outline.radius; y: outline.bottom }
-            PathArc {
-                x: outline.right; y: outline.bottom - outline.radius
-                radiusX: outline.radius; radiusY: outline.radius
-                direction: PathArc.Counterclockwise
-            }
-            PathLine { x: outline.right; y: outline.edge }
-            PathLine { x: chrome.width + 2; y: outline.edge }
-            PathLine { x: chrome.width + 2; y: -2 }
-            PathLine { x: -2; y: -2 }
-        }
-    }
-
-    // Scanlines and a light along the bar's top edge.
-    Item {
-        id: lighting
-        visible: false
+    ShaderEffect {
         anchors.fill: parent
 
-        readonly property int rim: chrome.frame
-        readonly property color lit: Qt.alpha(Theme.primary, 0.35)
+        // The frame stands off the screen until the stage is set, or its line
+        // would run along the screen's edges.
+        readonly property real inset: (chrome.edge + 2) * chrome.stage - 2
 
-        Repeater {
-            model: Math.floor(lighting.height / 3)
-            Rectangle {
-                y: index * 3
-                width: lighting.width
-                height: 1
-                color: Qt.alpha(Theme.primary, 0.10)
-            }
-        }
+        readonly property vector2d size: Qt.vector2d(width, height)
+        readonly property real stage: chrome.stage
+        readonly property vector4d hole: Qt.vector4d(
+            inset, chrome.barHeight, width - inset * 2, height - chrome.barHeight - inset)
+        readonly property real holeRadius: chrome.ring * Math.max(0, chrome.stage)
+        // From above the screen, so that only its floor and sides shape the pane.
+        readonly property vector4d drawer: Qt.vector4d(
+            chrome.boxX, -chrome.melt, chrome.boxWidth, chrome.barHeight + chrome.drop + chrome.melt)
+        readonly property real drawerRadius: chrome.corner
+        readonly property real smoothing: chrome.melt
 
-        Rectangle {
-            width: lighting.width
-            height: lighting.rim
-            gradient: Gradient {
-                GradientStop { position: 0; color: lighting.lit }
-                GradientStop { position: 1; color: "transparent" }
-            }
-        }
-    }
+        // A lit turquoise pane, a whiter line along its edge and a primary glow beyond.
+        readonly property color fill: Qt.tint(Theme.panel, Qt.alpha(Theme.primary, 0.2))
+        readonly property color line: Qt.lighter(Theme.primary, 1.35)
+        readonly property color glow: Theme.primary
+        readonly property real glowStrength: 0.15
+        readonly property color scan: Theme.primary
+        readonly property real scanStrength: 0.10
 
-    ShaderEffectSource {
-        id: panelMask
-        sourceItem: panel
-        visible: false
-    }
-
-    MultiEffect {
-        source: lighting
-        anchors.fill: lighting
-        maskEnabled: true
-        maskSource: panelMask
-    }
-
-    Shape {
-        id: indicator
-        anchors.fill: parent
-        preferredRendererType: Shape.CurveRenderer
-
-        ShapePath {
-            // The accent tab and menu host share one filled outline.
-            id: accent
-
-            readonly property real top: chrome.hostTop
-            readonly property real bottom: chrome.hostTop + chrome.hostVisibleHeight
-            readonly property real left: chrome.hostLeft
-            readonly property real right: chrome.hostRight
-            readonly property real tabLeft: chrome.hostLeft + chrome.tongueX
-            readonly property real tabRight: accent.tabLeft + chrome.pillWidth
-
-            readonly property real radius:
-                Math.min(chrome.corner, chrome.hostVisibleHeight / 2)
-            readonly property real topLeftRadius:
-                Math.min(accent.radius, chrome.tongueX)
-            readonly property real topRightRadius:
-                Math.min(accent.radius, chrome.liveInset)
-
-            fillColor: Qt.alpha(Theme.primary,
-                                Math.min(1, Math.max(chrome.grow, chrome.tabShow)))
-            strokeWidth: -1
-
-            startX: accent.tabLeft
-            startY: 0
-            PathLine { x: accent.tabRight; y: 0 }
-            PathLine { x: accent.tabRight; y: accent.top }
-            PathLine {
-                x: accent.right - accent.topRightRadius; y: accent.top
-            }
-            PathArc {
-                x: accent.right; y: accent.top + accent.topRightRadius
-                radiusX: accent.topRightRadius
-                radiusY: accent.topRightRadius
-            }
-            PathLine { x: accent.right; y: accent.bottom - accent.radius }
-            PathArc {
-                x: accent.right - accent.radius; y: accent.bottom
-                radiusX: accent.radius; radiusY: accent.radius
-            }
-            PathLine { x: accent.left + accent.radius; y: accent.bottom }
-            PathArc {
-                x: accent.left; y: accent.bottom - accent.radius
-                radiusX: accent.radius; radiusY: accent.radius
-            }
-            PathLine { x: accent.left; y: accent.top + accent.topLeftRadius }
-            PathArc {
-                x: accent.left + accent.topLeftRadius; y: accent.top
-                radiusX: accent.topLeftRadius
-                radiusY: accent.topLeftRadius
-            }
-            PathLine { x: accent.tabLeft; y: accent.top }
-        }
+        fragmentShader: Qt.resolvedUrl("pane.frag.qsb")
     }
 
     Item {

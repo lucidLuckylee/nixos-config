@@ -55,12 +55,11 @@ MenuPage {
                 required property int index
 
                 readonly property string status: modelData.state
-                readonly property color ink: status === "error" ? Theme.hot
-                    : current ? Theme.warm : Theme.background
+                readonly property color ink: status === "error" || current ? Theme.hot : Ink.text
 
                 page: menu
                 entryIndex: index
-                // The frame marks the sessions that wait for an answer.
+                // Sessions that wait for an answer stand out, as in the bar.
                 current: status === "waiting"
                 clickable: !!modelData.window
                 onClicked: Agents.focus(modelData)
@@ -75,8 +74,9 @@ MenuPage {
                     Layout.fillWidth: true
                     Layout.leftMargin: Tokens.spacing.extraSmall
                     text: row.modelData.name
+                    font.bold: row.current
                     elide: Text.ElideRight
-                    color: row.current ? Theme.primary : Theme.background
+                    color: row.ink
                 }
 
                 // A session without a name already goes by its folder.
@@ -86,7 +86,7 @@ MenuPage {
                     visible: folder !== row.modelData.name
                     text: folder
                     elide: Text.ElideMiddle
-                    color: Qt.alpha(row.current ? Theme.primary : Theme.background, 0.6)
+                    color: Qt.alpha(Ink.text, 0.6)
                 }
 
                 Label {
@@ -104,7 +104,7 @@ MenuPage {
             Layout.preferredHeight: Tokens.size.row
             verticalAlignment: Text.AlignVCenter
             visible: menu.sessions.length === 0
-            color: Qt.alpha(Theme.background, 0.7)
+            color: Qt.alpha(Ink.text, 0.7)
             text: "no sessions"
         }
 

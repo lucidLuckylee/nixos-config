@@ -151,7 +151,7 @@ MenuPage {
                         text: modelData
                         horizontalAlignment: Text.AlignHCenter
                         verticalAlignment: Text.AlignVCenter
-                        color: Qt.alpha(Theme.background, 0.6)
+                        color: Qt.alpha(Ink.text, 0.6)
                     }
                 }
             }
@@ -178,50 +178,28 @@ MenuPage {
 
                         width: menu.cellWidth
                         height: menu.cellHeight
-
-                        // Square marks: the grid reads as a table, not a row of pills.
-                        Rectangle {
-                            anchors.fill: parent
-                            anchors.margins: Tokens.spacing.extraSmall
-                            radius: 0
-                            color: cell.isToday ? "transparent"
-                                 : cell.isSelected ? Qt.alpha(Theme.background, 0.24)
-                                 : cellHover.hovered ? Qt.alpha(Theme.background, 0.12)
-                                 : "transparent"
-                            border.width: cell.isSelected && !cell.isToday ? 1 : 0
-                            border.color: Qt.alpha(Theme.background, 0.6)
-
-                            Behavior on color { CAnim { motion: Motion.fastEffect } }
-                        }
-
-                        // The frame's glow takes four pixels a side, so it fills
-                        // the whole cell to leave the date the same room as a
-                        // selected day's box.
-                        Frame {
-                            anchors.fill: parent
-                            shown: cell.isToday
-                        }
-
                         Label {
                             anchors.centerIn: parent
                             text: cell.day.getDate()
-                            color: cell.isToday ? Theme.primary
-                                 : cell.inMonth ? Theme.background
-                                 : Qt.alpha(Theme.background, 0.35)
+                            // Today is bold, the selected day in the accent.
+                            font.bold: cell.isToday
+                            color: cell.isSelected ? Ink.mark
+                                 : cellHover.hovered ? Theme.textBright
+                                 : cell.inMonth ? Ink.text
+                                 : Qt.alpha(Ink.text, 0.35)
 
                             Behavior on color { CAnim { motion: Motion.fastEffect } }
                         }
 
-                        // A dot marks days that have events. Today is filled and its
-                        // agenda opens by default, so it needs none.
+                        // A dot marks days that have events.
                         Rectangle {
                             anchors.horizontalCenter: parent.horizontalCenter
                             anchors.bottom: parent.bottom
-                            anchors.bottomMargin: 2
+                            anchors.bottomMargin: 3
                             width: 3
                             height: 3
-                            visible: cell.busy && !cell.isToday
-                            color: Qt.alpha(Theme.background, cell.inMonth ? 1 : 0.35)
+                            visible: cell.busy
+                            color: Qt.alpha(Ink.text, cell.inMonth ? 1 : 0.35)
                         }
 
                         HoverHandler {
@@ -293,15 +271,6 @@ MenuPage {
                             to: 1; motion: Motion.effect
                         }
 
-                        Rectangle {
-                            anchors.fill: parent
-                            radius: 0
-                            color: rowHover.hovered && row.link !== ""
-                                ? Qt.alpha(Theme.background, 0.10) : "transparent"
-
-                            Behavior on color { CAnim { motion: Motion.fastEffect } }
-                        }
-
                         HoverHandler {
                             id: rowHover
                             cursorShape: row.link !== "" ? Qt.PointingHandCursor : Qt.ArrowCursor
@@ -320,12 +289,12 @@ MenuPage {
 
                                 Label {
                                     text: row.modelData.allDay ? "all day" : menu.timeOf(row.modelData.start)
-                                    color: Qt.alpha(Theme.background, row.past ? 0.5 : 1)
+                                    color: Qt.alpha(Ink.text, row.past ? 0.5 : 1)
                                 }
                                 Label {
                                     visible: !row.modelData.allDay
                                     text: menu.timeOf(row.modelData.end)
-                                    color: Qt.alpha(Theme.background, 0.5)
+                                    color: Qt.alpha(Ink.text, 0.5)
                                 }
                             }
 
@@ -337,14 +306,15 @@ MenuPage {
                                     Layout.fillWidth: true
                                     text: row.modelData.summary
                                     elide: Text.ElideRight
-                                    color: Qt.alpha(Theme.background, row.past ? 0.5 : 1)
+                                    color: Qt.alpha(rowHover.hovered && row.link !== "" ? Theme.textBright : Ink.text,
+                                                    row.past ? 0.5 : 1)
                                 }
                                 Label {
                                     Layout.fillWidth: true
                                     visible: text !== ""
                                     text: row.modelData.location
                                     elide: Text.ElideRight
-                                    color: Qt.alpha(Theme.background, 0.5)
+                                    color: Qt.alpha(Ink.text, 0.5)
                                 }
                             }
 
@@ -366,7 +336,7 @@ MenuPage {
                     verticalAlignment: Text.AlignVCenter
                     leftPadding: Tokens.spacing.small
                     visible: menu.dayEvents.length === 0
-                    color: Qt.alpha(Theme.background, 0.7)
+                    color: Qt.alpha(Ink.text, 0.7)
                     text: Agenda.failed && Agenda.events.length === 0
                         ? "sync failed" : "no events"
                 }
@@ -375,7 +345,7 @@ MenuPage {
                     Layout.fillWidth: true
                     visible: menu.hiddenEvents > 0
                     leftPadding: Tokens.spacing.small
-                    color: Qt.alpha(Theme.background, 0.6)
+                    color: Qt.alpha(Ink.text, 0.6)
                     text: "+" + menu.hiddenEvents + " more"
                 }
 

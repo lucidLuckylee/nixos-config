@@ -201,8 +201,8 @@ MenuPage {
 
                                 Icon {
                                     text: Status.wifiGlyph(row.strength)
-                                    color: row.busy ? Theme.warm
-                                         : row.current ? Theme.primary : Qt.alpha(Theme.background, 0.75)
+                                    color: row.current ? Ink.mark
+                                         : Qt.alpha(row.tone, row.busy ? 1 : 0.75)
                                     Behavior on color { CAnim { motion: Motion.fastEffect } }
                                     Pulse on opacity { running: row.busy }
                                 }
@@ -211,17 +211,18 @@ MenuPage {
                                     Layout.fillWidth: true
                                     Layout.leftMargin: Tokens.spacing.extraSmall
                                     text: row.modelData.name
+                                    font.bold: row.current
                                     elide: Text.ElideRight
                                     color: row.current
-                                        ? Theme.primary
-                                        : Qt.alpha(Theme.background, row.modelData.known ? 1 : 0.7)
+                                        ? Ink.mark
+                                        : Qt.alpha(row.tone, row.modelData.known ? 1 : 0.7)
                                 }
 
                                 // A lock marks networks that will ask for a password.
                                 Icon {
                                     visible: !row.modelData.known && menu.takesPassword(row.modelData)
                                     text: String.fromCodePoint(0xf033e)  // md-lock
-                                    color: Qt.alpha(Theme.background, 0.5)
+                                    color: Qt.alpha(Ink.text, 0.5)
                                     font.pixelSize: Tokens.fontSize.small
                                 }
 
@@ -229,8 +230,8 @@ MenuPage {
                                     text: Math.round(row.strength * 100) + "%"
                                     rightPadding: Tokens.spacing.extraSmall
                                     color: row.current
-                                        ? Qt.alpha(Theme.primary, 0.8)
-                                        : Qt.alpha(Theme.background, 0.6)
+                                        ? Qt.alpha(Ink.mark, 0.8)
+                                        : Qt.alpha(Ink.text, 0.6)
                                 }
                             }
                         }
@@ -244,7 +245,7 @@ MenuPage {
                     width: 2
                     height: scroller.visibleArea.heightRatio * parent.height
                     radius: 1
-                    color: Qt.alpha(Theme.background, 0.4)
+                    color: Qt.alpha(Ink.text, 0.4)
                 }
             }
 
@@ -253,7 +254,7 @@ MenuPage {
                 Layout.preferredHeight: Tokens.size.row
                 verticalAlignment: Text.AlignVCenter
                 visible: menu.networks.length === 0
-                color: Qt.alpha(Theme.background, 0.7)
+                color: Qt.alpha(Ink.text, 0.7)
                 text: menu.device && menu.device.scannerEnabled
                     ? "scanning…" : "no networks"
             }
@@ -329,9 +330,9 @@ MenuPage {
                 clip: true
 
                 echoMode: TextInput.Password
-                color: Theme.primary
-                selectionColor: Theme.primary
-                selectedTextColor: Theme.background
+                color: Ink.text
+                selectionColor: Ink.mark
+                selectedTextColor: Ink.marked
                 font.family: Theme.fontFamily
                 font.pixelSize: Tokens.fontSize.small
 
@@ -349,7 +350,7 @@ MenuPage {
 
                 readonly property bool shown: field.echoMode === TextInput.Normal
                 text: String.fromCodePoint(shown ? 0xf0209 : 0xf0208)  // md-eye-off / md-eye
-                color: revealHover.hovered || shown ? Theme.primary : Qt.alpha(Theme.primary, 0.6)
+                color: Qt.alpha(Ink.text, revealHover.hovered || shown ? 1 : 0.6)
 
                 HoverHandler {
                     id: revealHover

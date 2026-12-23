@@ -36,7 +36,7 @@ MenuRow {
 
     Icon {
         text: row.glyph
-        color: row.current ? Theme.primary : Qt.alpha(Theme.background, 0.75)
+        color: row.current ? Ink.mark : Qt.alpha(row.tone, 0.75)
         Behavior on color { CAnim { motion: Motion.fastEffect } }
     }
 
@@ -44,14 +44,15 @@ MenuRow {
         Layout.fillWidth: true
         Layout.leftMargin: Tokens.spacing.extraSmall
         text: Status.deviceName(row.device)
+        font.bold: row.current
         elide: Text.ElideRight
-        color: row.current ? Theme.primary : Theme.background
+        color: row.current ? Ink.mark : row.tone
     }
 
     Label {
         visible: row.current && row.device.batteryAvailable
         text: Math.round(row.device.battery * 100) + "%"
-        color: row.device.battery < 0.2 ? Theme.hot : Qt.alpha(Theme.primary, 0.8)
+        color: row.device.battery < 0.2 ? Theme.hot : Qt.alpha(Ink.mark, 0.8)
     }
 
     LinkButton {
@@ -69,7 +70,7 @@ MenuRow {
         visible: row.device.bonded
         text: "×"
         color: forgetHover.hovered ? Theme.hot
-             : Qt.alpha(row.current ? Theme.primary : Theme.background, 0.6)
+             : Qt.alpha(row.current ? Ink.mark : row.tone, 0.6)
         font.pixelSize: Tokens.fontSize.larger
         rightPadding: Tokens.spacing.extraSmall
 

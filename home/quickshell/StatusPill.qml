@@ -13,7 +13,7 @@ Item {
     property bool clickable: false
     readonly property bool interactive: opens || clickable
 
-    // Standalone buttons use the same full-height background as the hover tab.
+    // What can be clicked is as high as the bar, for the pointer to hit.
     Layout.fillHeight: interactive
     Layout.alignment: Qt.AlignVCenter
 
@@ -26,6 +26,12 @@ Item {
 
     property bool alert: false
 
+    // Colour alone says what a pill is doing: the accent while it is on or
+    // its menu is open, brighter under the pointer when a click would act.
+    readonly property bool lit: active || highlighted
+    readonly property color tone: lit ? Theme.primary
+        : interactive && hover.hovered ? Theme.textBright : Theme.warm
+
     // Further readouts after the label, like one mark per agent session.
     default property alias extra: row.data
 
@@ -35,50 +41,48 @@ Item {
     signal hoverChanged(bool hovered)
     signal activated()
 
-    implicitWidth: row.implicitWidth + Tokens.padding.medium * 2
+    // A pill that is not `shown` folds away into its right edge. The fold ends
+    // at one pixel, or the tail of the curve leaves a sliver standing.
+    property bool shown: true
+    visible: shown || implicitWidth > 1
+
+    implicitWidth: shown ? row.implicitWidth + Tokens.padding.medium * 2 : 0
     implicitHeight: Tokens.size.control
-    clip: true
 
     // Smooth changing readouts without pushing neighbouring pills abruptly. No
     // overshoot: dipping below the new width would clip the label's ends, and
     // every pill to the left would bounce.
     Behavior on implicitWidth { Anim { motion: Motion.standard } }
 
-    Rectangle {
+    // A width change wipes the readout in and out.
+    Item {
         anchors.fill: parent
+        clip: true
 
-        topLeftRadius: pill.opens ? 2 : 0
-        topRightRadius: pill.opens ? 2 : 0
+        RowLayout {
+            id: row
+            // Held at the left edge: while the width animates, the readout moves
+            // with that edge instead of jumping to the new centre.
+            anchors.left: parent.left
+            anchors.leftMargin: Tokens.padding.medium
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: Tokens.spacing.small
 
-        // Menu pills are highlighted by the chrome's indicator instead.
-        visible: pill.interactive
-        color: pill.active
-            ? Theme.primary
-            : (hover.hovered ? Qt.alpha(Theme.primary, 0.10) : "transparent")
+            Icon {
+                text: pill.glyph
+                visible: text !== ""
+                color: pill.alert && !pill.lit ? pill.tint : pill.tone
 
-        Behavior on color { CAnim { motion: Motion.fastEffect } }
-    }
+                Behavior on color { CAnim { motion: Motion.fastEffect } }
+            }
 
-    RowLayout {
-        id: row
-        anchors.centerIn: parent
-        spacing: Tokens.spacing.small
+            Label {
+                text: pill.label
+                visible: text !== ""
+                color: pill.tone
 
-        Icon {
-            text: pill.glyph
-            visible: text !== ""
-            color: pill.active || pill.highlighted ? Theme.hot
-                : (pill.alert ? pill.tint : Theme.warm)
-
-            Behavior on color { CAnim { motion: Motion.fastEffect } }
-        }
-
-        Label {
-            text: pill.label
-            visible: text !== ""
-            color: pill.active || pill.highlighted ? Theme.hot : Theme.warm
-
-            Behavior on color { CAnim { motion: Motion.fastEffect } }
+                Behavior on color { CAnim { motion: Motion.fastEffect } }
+            }
         }
     }
 

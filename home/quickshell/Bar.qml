@@ -1,4 +1,5 @@
-// One masked layer surface for the bar and its menus.
+// One masked layer surface over the whole screen for the bar, its menus and
+// the frame of the stage.
 
 import Quickshell
 import Quickshell.Wayland
@@ -16,12 +17,18 @@ PanelWindow {
 
     property string openMenu: ""
     property string shown: ""
+    // A click on a pill has set the stage: until its menu closes, the windows
+    // stand back inside a frame as they always do zoomed out (Mode.qml).
+    property bool staged: false
+    readonly property bool framed: staged || Mode.zoomedOut
     signal pillHover(string name, bool hovered)
     signal pillActivated(string name)
+    // What takes the stage down again: a click outside the bar and its menu,
+    // Escape or a Sway binding.
+    signal dismissed()
 
     readonly property alias shapeHovered: surface.hovered
     readonly property alias pointerPressed: surface.pressed
-    readonly property bool plainPillHovered: chrome.hoverPill !== null
     // A menu that is taking typed input, like a Wi-Fi password; it stays open meanwhile.
     readonly property string typingMenu: chrome.typingMenu
 
@@ -29,6 +36,9 @@ PanelWindow {
 
     // Sway's binding mode, such as "resize"; "default" outside any mode.
     property string swayMode: "default"
+    // The mode's name stays on its pill while that folds away.
+    property string modeLabel: ""
+    onSwayModeChanged: if (swayMode !== "default") modeLabel = swayMode
     I3IpcListener {
         subscriptions: ["mode"]
         onIpcEvent: event => {
@@ -43,21 +53,24 @@ PanelWindow {
         ? Qt.rect(launcher.x, 0, launcher.width, barHeight) : Qt.rect(0, 0, 0, 0)
 
     anchors.top: true
+    anchors.bottom: true
     anchors.left: true
     anchors.right: true
 
-    // Keep the surface large enough for any menu; reserve only the bar strip.
-    implicitHeight: barHeight + chrome.maxBoxHeight
+    // Reserve keeps the room for the strip and the frame; this surface only draws.
+    exclusionMode: ExclusionMode.Ignore
+    // What the windows are kept clear of at the sides and the bottom.
+    readonly property int edges: framed ? chrome.edge : 0
 
-    exclusionMode: ExclusionMode.Normal
-    exclusiveZone: barHeight
-
-    // Claim input only over the strip and the visible menu, leaving the desktop usable.
+    // Claim input only over the strip and the visible menu, leaving the
+    // desktop usable. On the stage the whole screen is claimed: the next click
+    // on a window takes the stage down instead of reaching the window, which
+    // is about to move from under the pointer.
     mask: Region {
         x: 0
         y: 0
         width: bar.width
-        height: bar.barHeight
+        height: bar.staged ? bar.height : bar.barHeight
 
         Region {
             intersection: Intersection.Combine
@@ -79,11 +92,61 @@ PanelWindow {
     MenuSurface {
         id: surface
         anchors.fill: parent
+        // From a menu's text field, which has the keyboard while it is up.
+        Keys.onEscapePressed: bar.dismissed()
     }
 
-    // Take the keyboard only while a prompt or the launcher is up.
-    WlrLayershell.keyboardFocus: openMenu === "pinentry" || typingMenu !== "" || launching
+    // Hold the keyboard on the stage and while a prompt or the launcher is
+    // up. Sway takes a keyboard that is only lent (OnDemand) back whenever a
+    // layer surface changes, as the frame's do.
+    WlrLayershell.keyboardFocus: staged || openMenu === "pinentry" || typingMenu !== "" || launching
         ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+
+    Item {
+        id: keys
+        parent: surface
+        focus: true
+        Keys.onEscapePressed: bar.dismissed()
+    }
+
+    // Under everything: a press that is neither on the strip nor in the menu.
+    MouseArea {
+        parent: surface
+        z: -2
+        anchors.fill: parent
+        enabled: bar.staged
+        acceptedButtons: Qt.AllButtons
+        onPressed: event => {
+            const inMenu = event.x >= chrome.boxX && event.x < chrome.boxX + chrome.boxWidth
+                && event.y < bar.barHeight + chrome.boxHeight;
+            if (event.y >= bar.barHeight && !inMenu) bar.dismissed();
+        }
+    }
+
+    I3IpcListener {
+        subscriptions: ["workspace", "binding"]
+        onIpcEvent: event => {
+            if (bar.staged && (event.type === "binding" || JSON.parse(event.data).change === "focus"))
+                bar.dismissed();
+        }
+    }
+
+    // The windows jump into the frame, which Sway cannot animate, while the
+    // frame grows around them.
+    property real stage: framed ? 1 : 0
+    Behavior on stage {
+        id: staging
+        Anim { motion: staging.targetValue > 0 ? Motion.spatial : Motion.standard }
+    }
+
+    // The windows' own gaps, with which SwayFX rounds their corners.
+    function dress(on) {
+        I3.dispatch("gaps inner all set " + (on ? chrome.gap : 0));
+    }
+    onStagedChanged: if (staged) keys.forceActiveFocus()
+    onFramedChanged: dress(framed)
+    // A bar that was restarted inside the frame left them set.
+    Component.onCompleted: dress(framed)
 
     SystemClock {
         id: clock
@@ -114,6 +177,7 @@ PanelWindow {
         anchors.fill: parent
 
         barHeight: bar.barHeight
+        stage: bar.stage
         open: bar.openMenu !== ""
         current: bar.shown
 
@@ -167,7 +231,7 @@ PanelWindow {
             // Anchors the passphrase prompt; shown only while it is open or closing.
             StatusPill {
                 menu: "pinentry"
-                visible: bar.openMenu === "pinentry"
+                shown: bar.openMenu === "pinentry"
                     || (bar.shown === "pinentry" && chrome.reveal > 0.01)
 
                 glyph: String.fromCodePoint(0xf033e)  // md-lock
@@ -176,13 +240,13 @@ PanelWindow {
 
             // Shown while a Sway mode like resize is on; click leaves it.
             StatusPill {
-                visible: bar.swayMode !== "default"
+                shown: bar.swayMode !== "default"
                 clickable: true
                 active: true
                 onActivated: I3.dispatch("mode default")
 
                 glyph: String.fromCodePoint(0xf0a68)  // md-resize
-                label: bar.swayMode
+                label: bar.modeLabel
             }
 
             // One mark per Pi session; hidden while there are none.
@@ -190,7 +254,7 @@ PanelWindow {
                 id: sessions
 
                 menu: "agents"
-                visible: Agents.sessions.length > 0
+                shown: Agents.sessions.length > 0
                     || (bar.shown === "agents" && chrome.reveal > 0.01)
                 onHoverChanged: hovered => bar.pillHover(menu, hovered)
                 onActivated: bar.pillActivated(menu)
@@ -203,31 +267,23 @@ PanelWindow {
                     Repeater {
                         model: Agents.sessions
 
-                        // A session that waits for an answer is lit like an urgent workspace.
+                        // A session that waits for an answer has an urgent workspace's colour.
                         Item {
                             id: mark
 
                             required property var modelData
                             readonly property string status: modelData.state
-                            readonly property bool lit: status === "waiting" && !sessions.highlighted
+                            readonly property bool lit: status === "waiting"
 
-                            implicitWidth: glyph.implicitWidth + Tokens.spacing.small
+                            // Whole pixels keep the glyphs sharp.
+                            implicitWidth: Math.ceil(glyph.implicitWidth) + Tokens.spacing.small
                             implicitHeight: bar.barHeight
-
-                            Rectangle {
-                                anchors.fill: parent
-                                topLeftRadius: 2
-                                topRightRadius: 2
-                                color: Theme.warm
-                                visible: mark.lit
-                            }
 
                             Icon {
                                 id: glyph
                                 anchors.centerIn: parent
                                 text: Agents.glyph(mark.status)
-                                color: mark.lit ? Theme.background
-                                    : sessions.highlighted || mark.status === "error" ? Theme.hot
+                                color: mark.lit || mark.status === "error" ? Theme.hot
                                     : mark.status === "working" ? Theme.primary : Theme.warm
                                 opacity: mark.status === "working" ? Agents.beat
                                     : mark.status === "done" || mark.status === "idle" ? 0.75 : 1
@@ -235,6 +291,15 @@ PanelWindow {
                         }
                     }
                 }
+            }
+
+            // Zoomed out or the whole screen for the windows (Mode.qml).
+            StatusPill {
+                clickable: true
+                onActivated: Mode.toggle()
+
+                glyph: String.fromCodePoint(
+                    Mode.zoomedOut ? 0xf0293 : 0xf0294)  // md-fullscreen / md-fullscreen-exit
             }
 
             // Always-on keeps the screens awake; click toggles it like Mod+Shift+m.
@@ -274,7 +339,7 @@ PanelWindow {
                 glyph: Status.volumeGlyph(Status.audio)
                 label: Status.volumeText(Status.audio)
                 alert: Status.audio !== null && Status.audio.muted
-                tint: Theme.warm
+                tint: Theme.hot
             }
 
             StatusPill {
@@ -318,7 +383,7 @@ PanelWindow {
                 }
 
                 alert: level < 0.25 && !charging
-                tint: Theme.warm
+                tint: Theme.hot
             }
 
             StatusPill {
