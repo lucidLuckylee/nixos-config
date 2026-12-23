@@ -185,6 +185,19 @@ in {
     rm -rf "$runtime"
   '';
 
+  # Home Manager reloads Sway through a socket it names after `pgrep -x sway`,
+  # which fails as soon as a second Sway runs. Reload the session's own, when
+  # what it runs with is not the new config.
+  home.activation.reloadSway = lib.hm.dag.entryAfter [ "onFilesChange" ] ''
+    socket=$(${pkgs.systemd}/bin/systemctl --user show-environment 2>/dev/null \
+      | ${pkgs.gnused}/bin/sed -n 's/^SWAYSOCK=//p')
+    if [ -S "$socket" ] && ! ${pkgs.sway}/bin/swaymsg -s "$socket" -t get_config \
+        | ${pkgs.jq}/bin/jq -j .config \
+        | ${pkgs.diffutils}/bin/cmp -s - ${config.xdg.configFile."sway/config".source}; then
+      run ${pkgs.sway}/bin/swaymsg -s "$socket" reload
+    fi
+  '';
+
   # Sway configuration
   wayland.windowManager.sway = {
     enable = true;

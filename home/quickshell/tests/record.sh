@@ -2,6 +2,7 @@
 # Record the bar on the live Sway session while the pointer hovers each given
 # x position, then split the video into frames and contact sheets.
 #   record.sh <outdir> [x ...]
+# Menus open on hover only in the bar's zoomed-out mode.
 set -euo pipefail
 
 out=$1; shift
@@ -13,6 +14,9 @@ store=$(systemctl --user show quickshell -p ExecStart --value | grep -o '/nix/st
 rm -rf "$out"; mkdir -p "$out/config" "$out/frames"
 ln -s "$src"/*.qml "$out/config/"
 for f in Theme Paths Session; do ln -s "$store/$f.qml" "$out/config/"; done
+# Shaders in the form Qt loads, as home/quickshell.nix compiles them.
+qsb=$(nix build --no-link --print-out-paths nixpkgs#qt6.qtshadertools)/bin/qsb
+for f in "$src"/*.frag; do "$qsb" --glsl "100 es,120,150" -o "$out/config/${f##*/}.qsb" "$f"; done
 
 systemctl --user stop quickshell
 qs -p "$out/config/shell.qml" >"$out/qs.log" 2>&1 &

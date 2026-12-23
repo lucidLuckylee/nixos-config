@@ -1,7 +1,7 @@
 // Which of the bar's two modes is on. Zoomed out, the windows stand back
 // inside the frame with gaps and rounded corners, and menus open on hover.
 // Otherwise they have the whole screen below a plain bar, and a click on a
-// pill sets the stage for as long as its menu is open.
+// pill opens its menu.
 
 pragma Singleton
 

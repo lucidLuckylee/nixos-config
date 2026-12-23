@@ -165,9 +165,10 @@ Item {
     ShaderEffect {
         anchors.fill: parent
 
-        // The frame stands off the screen until the stage is set, or its line
-        // would run along the screen's edges.
-        readonly property real inset: (chrome.edge + 2) * chrome.stage - 2
+        // The frame stands off the screen until the stage is set, further
+        // than a drawer at the screen's edge would flow towards it.
+        readonly property real away: chrome.melt * 2
+        readonly property real inset: (chrome.edge + away) * chrome.stage - away
 
         readonly property vector2d size: Qt.vector2d(width, height)
         readonly property real stage: chrome.stage

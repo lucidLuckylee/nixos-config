@@ -8,7 +8,9 @@ Item {
     id: launcher
 
     property bool active: false
-    visible: active
+    opacity: active ? 1 : 0
+    visible: opacity > 0
+    Behavior on opacity { Anim { motion: Motion.fastEffect } }
 
     // Exact matches first, then prefixes, then substrings, like dmenu; each
     // group keeps the launcher's recently-used order.
@@ -106,12 +108,14 @@ Item {
 
             width: Math.max(24, Math.ceil(label.implicitWidth) + 14)
             height: list.height
+            // A match that does not fit whole is left out, not cut.
+            visible: x - list.contentX + width <= list.width
 
             Label {
                 id: label
                 anchors.centerIn: parent
                 text: entry.modelData
-                color: entry.ListView.isCurrentItem ? Theme.hot : Theme.warm
+                color: entry.ListView.isCurrentItem ? Theme.primary : Theme.warm
             }
 
             TapHandler { onTapped: Launcher.run(entry.modelData) }

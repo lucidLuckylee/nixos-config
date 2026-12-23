@@ -17,10 +17,11 @@ PanelWindow {
 
     property string openMenu: ""
     property string shown: ""
-    // A click on a pill has set the stage: until its menu closes, the windows
-    // stand back inside a frame as they always do zoomed out (Mode.qml).
+    // A click on a pill has set the stage: its menu stays until a click
+    // elsewhere, which the bar catches meanwhile.
     property bool staged: false
-    readonly property bool framed: staged || Mode.zoomedOut
+    // Zoomed out, the windows stand back inside a frame (Mode.qml).
+    readonly property bool framed: Mode.zoomedOut
     signal pillHover(string name, bool hovered)
     signal pillActivated(string name)
     // What takes the stage down again: a click outside the bar and its menu,
@@ -64,8 +65,7 @@ PanelWindow {
 
     // Claim input only over the strip and the visible menu, leaving the
     // desktop usable. On the stage the whole screen is claimed: the next click
-    // on a window takes the stage down instead of reaching the window, which
-    // is about to move from under the pointer.
+    // anywhere else closes the menu instead of reaching a window.
     mask: Region {
         x: 0
         y: 0
@@ -140,8 +140,11 @@ PanelWindow {
     }
 
     // The windows' own gaps, with which SwayFX rounds their corners.
+    // The first form is for workspaces yet to come, the second for those there are.
     function dress(on) {
-        I3.dispatch("gaps inner all set " + (on ? chrome.gap : 0));
+        const gap = on ? chrome.gap : 0;
+        I3.dispatch("gaps inner " + gap);
+        I3.dispatch("gaps inner all set " + gap);
     }
     onStagedChanged: if (staged) keys.forceActiveFocus()
     onFramedChanged: dress(framed)
