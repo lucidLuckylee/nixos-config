@@ -2,6 +2,10 @@
 // click, like a confirmation mail, names where its link leads, and a click
 // there opens it; one that brings a calendar invitation can put it into the
 // calendar.
+//
+// Keys: j/k or the arrows move through the list and scroll an open mail,
+// Enter, l or Right opens the picked mail, h, Left or Escape goes back. In an
+// open mail Tab moves between its actions and Enter runs the underlined one.
 
 import Quickshell
 import QtQuick
@@ -21,6 +25,57 @@ MenuPage {
     onActiveChanged: {
         if (active) Mail.refreshIfStale();
         else reading = null;
+        cursor = -1;
+    }
+    onReadingChanged: act = 0
+
+    // The row picked with the keyboard; none until a key is used.
+    property int cursor: -1
+    // What an open mail offers, and which of it Enter runs.
+    readonly property var actions: {
+        if (!reading) return [];
+        const offered = [];
+        if (reading.invite && !["", "…", "done"].includes(action(reading))) offered.push("invite");
+        if (reading.link) offered.push("link");
+        return offered;
+    }
+    property int act: 0
+    readonly property string focusedAction: actions[Math.min(act, actions.length - 1)] ?? ""
+
+    function key(event) {
+        if (event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return false;
+        const k = event.key;
+        const down = k === Qt.Key_J || k === Qt.Key_Down;
+        const up = k === Qt.Key_K || k === Qt.Key_Up;
+        const enter = k === Qt.Key_Return || k === Qt.Key_Enter;
+
+        if (reading) {
+            if (k === Qt.Key_Escape || k === Qt.Key_H || k === Qt.Key_Left) {
+                reading = null;
+            } else if (down || up) {
+                const most = Math.max(0, page.contentHeight - page.height);
+                page.contentY = Math.max(0, Math.min(most, page.contentY + (down ? 48 : -48)));
+            } else if (k === Qt.Key_Tab || k === Qt.Key_Backtab) {
+                const n = actions.length;
+                if (n > 0) act = (Math.min(act, n - 1) + (k === Qt.Key_Tab ? 1 : n - 1)) % n;
+            } else if (enter) {
+                if (focusedAction === "invite") Mail.apply(reading);
+                else if (focusedAction === "link") Mail.open(reading.link);
+            } else {
+                return false;
+            }
+            return true;
+        }
+
+        const n = messages.length;
+        if (n === 0) return false;
+        if (down || k === Qt.Key_Tab) cursor = k === Qt.Key_Tab ? (cursor + 1) % n : Math.min(n - 1, cursor + 1);
+        else if (up || k === Qt.Key_Backtab) cursor = cursor <= 0 ? (k === Qt.Key_Backtab ? n - 1 : 0) : cursor - 1;
+        else if (enter || k === Qt.Key_L || k === Qt.Key_Right) {
+            cursor = Math.max(0, Math.min(n - 1, cursor));
+            reading = messages[cursor];
+        } else return false;
+        return true;
     }
 
     contentWidth: 560
@@ -63,14 +118,17 @@ MenuPage {
 
     // Words that act on a click.
     component Action: Label {
-        id: act
+        id: action
+        // The one Enter runs.
+        property bool focused: false
         signal triggered()
         color: actHover.hovered ? Theme.textBright : Ink.mark
+        font.underline: focused
         HoverHandler {
             id: actHover
             cursorShape: Qt.PointingHandCursor
         }
-        TapHandler { onTapped: act.triggered() }
+        TapHandler { onTapped: action.triggered() }
     }
 
     ColumnLayout {
@@ -114,10 +172,13 @@ MenuPage {
                 page: menu
                 entryIndex: index
                 current: modelData.unseen
+                selected: index === menu.cursor
                 clickable: true
                 onClicked: {
                     // The link has its own handler.
-                    if (!jumpHover.hovered) menu.reading = modelData;
+                    if (jumpHover.hovered) return;
+                    menu.cursor = index;
+                    menu.reading = modelData;
                 }
 
                 Label {
@@ -125,14 +186,14 @@ MenuPage {
                     text: row.modelData.from
                     font.bold: row.current
                     elide: Text.ElideRight
-                    color: row.current ? Ink.mark : row.tone
+                    color: row.current && !row.selected ? Ink.mark : row.tone
                 }
 
                 Label {
                     Layout.fillWidth: true
                     text: row.modelData.subject
                     elide: Text.ElideRight
-                    color: row.current ? Ink.mark : Qt.alpha(row.tone, 0.85)
+                    color: row.current && !row.selected ? Ink.mark : Qt.alpha(row.tone, row.selected ? 1 : 0.85)
                 }
 
                 Icon {
@@ -250,6 +311,7 @@ MenuPage {
             Action {
                 text: parent.visible ? menu.action(menu.reading) : ""
                 visible: text !== ""
+                focused: menu.focusedAction === "invite"
                 onTriggered: Mail.apply(menu.reading)
             }
         }
@@ -266,6 +328,7 @@ MenuPage {
             }
             Action {
                 text: parent.visible ? "open " + menu.reading.host : ""
+                focused: menu.focusedAction === "link"
                 onTriggered: Mail.open(menu.reading.link)
             }
         }

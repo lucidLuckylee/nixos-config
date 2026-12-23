@@ -106,7 +106,15 @@ PanelWindow {
         id: keys
         parent: surface
         focus: true
-        Keys.onEscapePressed: bar.dismissed()
+        // The open menu has the keys first; Escape it has no use for closes it.
+        Keys.onPressed: event => {
+            const page = chrome.currentPage;
+            if (bar.openMenu !== "" && page && page.key(event)) event.accepted = true;
+            else if (event.key === Qt.Key_Escape) {
+                bar.dismissed();
+                event.accepted = true;
+            }
+        }
     }
 
     // Under everything: a press that is neither on the strip nor in the menu.

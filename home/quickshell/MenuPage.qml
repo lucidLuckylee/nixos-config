@@ -16,6 +16,10 @@ Item {
 
     readonly property int pad: window.pad
 
+    // A key pressed while the bar has the keyboard, as it does after a click
+    // or a key binding opened the menu. True when the page used it.
+    function key(event) { return false; }
+
     readonly property bool active: window.open && window.current === name
 
     // Briefly true after the page opens, so its list rows pop in once per opening.

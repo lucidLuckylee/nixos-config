@@ -17,8 +17,11 @@ Item {
     // A clickable row reports clicks anywhere on it.
     property bool clickable: false
     readonly property alias hovered: hover.hovered
+    // Picked with the keyboard.
+    property bool selected: false
     // What the row's text is drawn in unless it is current.
-    readonly property color tone: clickable && hoverable && hover.hovered ? Theme.textBright : Ink.text
+    readonly property color tone:
+        selected || clickable && hoverable && hover.hovered ? Theme.textBright : Ink.text
 
     signal clicked()
 
