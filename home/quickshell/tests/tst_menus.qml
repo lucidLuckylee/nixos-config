@@ -182,6 +182,17 @@ TestCase {
         tryCompare(scene.menus, "openMenu", "clock")
     }
 
+    function test_summonedMenuStaysWithoutThePointer() {
+        scene.menus.hoverOpens = true
+        scene.menus.summon("clock")
+        compare(scene.menus.openMenu, "clock")
+        wait(scene.menus.closeDelay + 100)
+        compare(scene.menus.openMenu, "clock")
+        scene.menus.summon("clock")
+        compare(scene.menus.openMenu, "")
+        verify(!scene.menus.staged)
+    }
+
     function test_pinnedMenuOpensWithoutTheStage() {
         scene.menus.pinned = "pinentry"
         compare(scene.menus.openMenu, "pinentry")

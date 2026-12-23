@@ -1,4 +1,4 @@
-{ pkgs, lib, ... }:
+{ config, pkgs, lib, ... }:
 
 # Quickshell bar and menus. QML components live in ./quickshell; Nix generates
 # the palette, helper paths and workspace order.
@@ -159,6 +159,15 @@ in {
       --pid "$(${pkgs.systemd}/bin/systemctl --user show -p MainPID --value quickshell)" \
       call launcher toggle
   ''}";
+
+  # Mod+m opens the mail menu, addressed like the launcher.
+  wayland.windowManager.sway.config.keybindings = lib.mkOptionDefault {
+    "${config.wayland.windowManager.sway.config.modifier}+m" = "exec ${pkgs.writeShellScript "mail-toggle" ''
+      exec ${pkgs.quickshell}/bin/quickshell ipc \
+        --pid "$(${pkgs.systemd}/bin/systemctl --user show -p MainPID --value quickshell)" \
+        call mail toggle
+    ''}";
+  };
 
   # Include the config store path in ExecStart so Home Manager restarts the
   # service whenever a QML component changes.

@@ -78,6 +78,19 @@ QtObject {
         }
     }
 
+    // Opened from the keyboard, with no pointer on the bar to keep it open: it
+    // stays, as after a click, until it is dismissed.
+    function summon(name) {
+        if (pinned !== "") return;
+        opener.stop();
+        if (openMenu === name) {
+            openMenu = "";
+        } else {
+            staged = true;
+            openMenu = name;
+        }
+    }
+
     function dismiss() {
         if (pinned !== "") return;
         opener.stop();

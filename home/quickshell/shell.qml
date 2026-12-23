@@ -20,6 +20,13 @@ ShellRoot {
                     ? "pinentry" : bar.typingMenu
             }
 
+            Connections {
+                target: Mail
+                function onSummoned(screen) {
+                    if (screen === shell.modelData.name) menus.summon("mail");
+                }
+            }
+
             EdgeGlow { modelData: shell.modelData }
             Reserve {
                 modelData: shell.modelData

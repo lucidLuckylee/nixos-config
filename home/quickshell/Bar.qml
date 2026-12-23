@@ -126,8 +126,11 @@ PanelWindow {
     I3IpcListener {
         subscriptions: ["workspace", "binding"]
         onIpcEvent: event => {
-            const change = event.type === "workspace" ? JSON.parse(event.data).change : "";
-            if (bar.staged && (event.type === "binding" || change === "focus")) bar.dismissed();
+            const data = JSON.parse(event.data);
+            const change = event.type === "workspace" ? data.change : "";
+            // The binding that opens a menu is left to the toggle it runs.
+            const other = event.type === "binding" && !data.binding.command.includes("mail-toggle");
+            if (bar.staged && (other || change === "focus")) bar.dismissed();
             // A reload of Sway's config puts its default gaps back, so a
             // workspace made after one would have none.
             if (change === "init" || change === "reload") bar.dress(bar.framed);
