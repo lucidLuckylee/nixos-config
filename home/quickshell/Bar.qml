@@ -320,6 +320,15 @@ PanelWindow {
                     Mode.zoomedOut ? 0xf0293 : 0xf0294)  // md-fullscreen / md-fullscreen-exit
             }
 
+            // Translucent windows or opaque ones; click toggles like Mod+g.
+            StatusPill {
+                clickable: true
+                onActivated: Glass.toggle()
+
+                glyph: String.fromCodePoint(
+                    Glass.on ? 0xf05cc : 0xf0765)  // md-opacity / md-circle
+            }
+
             // Always-on keeps the screens awake; click toggles it like Mod+Shift+m.
             StatusPill {
                 clickable: true

@@ -10,6 +10,11 @@ let
   alwaysOn = import ./always-on.nix { inherit pkgs; };
   agenda = import ./agenda.nix { inherit pkgs; };
   mail = import ./mail.nix { inherit pkgs; };
+  opaque = import ./opaque.nix {
+    inherit pkgs;
+    inherit (theme) opacity;
+    state = "${config.xdg.stateHome}/ghostty-opacity";
+  };
 
   # df is the only polled readout; expose a store-backed helper to the service.
   diskFree = pkgs.writeShellScript "disk-free" ''
@@ -106,6 +111,7 @@ let
         readonly property string alwaysOn: "${alwaysOn}"
         readonly property string agenda: "${agenda}"
         readonly property string mail: "${mail}"
+        readonly property string opaque: "${opaque}"
         readonly property string commands: "${commands}"
         readonly property string agentSessions: "${agentSessions}"
     }

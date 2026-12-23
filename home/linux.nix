@@ -47,26 +47,9 @@ let
         done
   '';
 
-  # Windows are translucent in two layers: Sway composites every window at
-  # `opacity`, and Ghostty draws its background at the same. This switches
-  # both to opaque and back. The state is the file Ghostty reads its override
-  # from, so it lasts across restarts; `apply` brings Sway in line with it.
+  # Mod+g and the bar's pill: opaque windows, or translucent ones again.
   opacityOverride = "${config.xdg.stateHome}/ghostty-opacity";
-  opaqueToggle = pkgs.writeShellScript "sway-opaque" ''
-    # Usage: sway-opaque toggle|apply
-    file=${opacityOverride}
-    if [ "$1" = toggle ]; then
-      if [ -s "$file" ]; then : > "$file"; else echo "background-opacity = 1" > "$file"; fi
-    fi
-    if [ -s "$file" ]; then level=1; else level=${toString opacity}; fi
-    # The rule is for windows to come, the command for those there are.
-    ${pkgs.sway}/bin/swaymsg -q "for_window [all] opacity $level"
-    ${pkgs.sway}/bin/swaymsg -q "[all] opacity $level"
-    # Ghostty reloads its config on SIGUSR2.
-    ${pkgs.sway}/bin/swaymsg -t get_tree \
-      | ${pkgs.jq}/bin/jq -r '.. | objects | select(.app_id? == "com.mitchellh.ghostty") | .pid' \
-      | ${pkgs.coreutils}/bin/sort -u | while read -r pid; do kill -USR2 "$pid"; done
-  '';
+  opaqueToggle = import ./opaque.nix { inherit pkgs opacity; state = opacityOverride; };
 in {
   imports = [
     ./firefox.nix
