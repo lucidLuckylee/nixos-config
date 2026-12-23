@@ -200,9 +200,10 @@ PanelWindow {
 
         pills: cluster
 
-        WifiMenu { window: chrome }
+        ModesMenu { window: chrome }
+        ConnectionsMenu { window: chrome }
+        SystemMenu { window: chrome }
         VolumeMenu { window: chrome }
-        BluetoothFlyout { window: chrome }
         CalendarMenu { window: chrome }
         AgentsMenu { window: chrome }
         MailMenu { window: chrome }
@@ -311,33 +312,22 @@ PanelWindow {
                 }
             }
 
-            // Zoomed out or the whole screen for the windows (Mode.qml).
+            // The desktop's switches. Screens kept awake show here, since that
+            // one is easy to forget.
             StatusPill {
-                clickable: true
-                onActivated: Mode.toggle()
+                id: modes
 
-                glyph: String.fromCodePoint(
-                    Mode.zoomedOut ? 0xf0293 : 0xf0294)  // md-fullscreen / md-fullscreen-exit
-            }
+                menu: "modes"
+                onHoverChanged: hovered => bar.pillHover(menu, hovered)
+                onActivated: bar.pillActivated(menu)
 
-            // Translucent windows or opaque ones; click toggles like Mod+g.
-            StatusPill {
-                clickable: true
-                onActivated: Glass.toggle()
+                glyph: String.fromCodePoint(0xf062e)  // md-tune
 
-                glyph: String.fromCodePoint(
-                    Glass.on ? 0xf05cc : 0xf0765)  // md-opacity / md-circle
-            }
-
-            // Always-on keeps the screens awake; click toggles it like Mod+Shift+m.
-            StatusPill {
-                clickable: true
-                active: AlwaysOn.active
-                onActivated: AlwaysOn.toggle()
-
-                glyph: String.fromCodePoint(
-                    AlwaysOn.active ? 0xf0208 : 0xf0209)  // md-eye / md-eye-off
-                label: AlwaysOn.active ? "always-on" : ""
+                Icon {
+                    visible: AlwaysOn.active
+                    text: String.fromCodePoint(0xf0208)  // md-eye
+                    color: modes.lit ? modes.tone : Theme.primary
+                }
             }
 
             StatusPill {
@@ -351,12 +341,16 @@ PanelWindow {
                 tint: Theme.hot
             }
 
+            // Wi-Fi and Bluetooth: the network and the device that are connected.
             StatusPill {
-                menu: "wifi"
+                id: connections
+
+                menu: "connections"
                 onHoverChanged: hovered => bar.pillHover(menu, hovered)
                 onActivated: bar.pillActivated(menu)
 
                 readonly property var network: Status.wifiNetwork
+                readonly property var device: Status.btConnected
 
                 glyph: {
                     if (!Status.wifiLive) return Status.md(0xf05aa);  // md-wifi-off
@@ -367,6 +361,27 @@ PanelWindow {
                 label: network
                     ? network.name + " " + Math.round(Status.strength(network) * 100) + "%"
                     : "offline"
+
+                Icon {
+                    text: {
+                        if (!Status.btLive) return Status.md(0xf00b2);       // md-bluetooth-off
+                        if (connections.device) return Status.md(0xf00b1);   // md-bluetooth-connect
+                        return Status.md(0xf00af);                           // md-bluetooth
+                    }
+                    color: connections.tone
+                }
+                Label {
+                    visible: text !== ""
+                    text: {
+                        const device = connections.device;
+                        if (!device) return "";
+                        const name = Status.deviceName(device);
+                        return device.batteryAvailable
+                            ? name + " " + Math.round(device.battery * 100) + "%"
+                            : name;
+                    }
+                    color: connections.tone
+                }
             }
 
             StatusPill {
@@ -380,7 +395,12 @@ PanelWindow {
                 tint: Theme.hot
             }
 
+            // Free space on the root disk; the menu has the rest of the machine.
             StatusPill {
+                menu: "system"
+                onHoverChanged: hovered => bar.pillHover(menu, hovered)
+                onActivated: bar.pillActivated(menu)
+
                 glyph: String.fromCodePoint(0xf02ca)  // md-harddisk
                 label: bar.diskFree
             }
@@ -422,28 +442,6 @@ PanelWindow {
 
                 alert: level < 0.25 && !charging
                 tint: Theme.hot
-            }
-
-            StatusPill {
-                menu: "bluetooth"
-                onHoverChanged: hovered => bar.pillHover(menu, hovered)
-                onActivated: bar.pillActivated(menu)
-
-                readonly property var device: Status.btConnected
-
-                glyph: {
-                    if (!Status.btLive) return Status.md(0xf00b2);  // md-bluetooth-off
-                    if (device) return Status.md(0xf00b1);          // md-bluetooth-connect
-                    return Status.md(0xf00af);                      // md-bluetooth
-                }
-
-                label: {
-                    if (!device) return "";
-                    const name = Status.deviceName(device);
-                    return device.batteryAvailable
-                        ? name + " " + Math.round(device.battery * 100) + "%"
-                        : name;
-                }
             }
 
             StatusPill {

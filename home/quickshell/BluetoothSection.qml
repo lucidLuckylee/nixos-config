@@ -3,25 +3,21 @@
 import QtQuick
 import QtQuick.Layouts
 
-MenuPage {
+Item {
     id: menu
 
-    name: "bluetooth"
+    // The menu page this is a part of.
+    required property var page
 
     readonly property var adapter: Status.btAdapter
     readonly property bool live: Status.btLive
 
     readonly property int gap: Tokens.spacing.small
-    readonly property int maxRows: 3
-    // A single device or none fits one column; two columns would leave half the box empty.
-    readonly property int columns: devices.length > 1 ? 2 : 1
-    readonly property int rows: live
-        ? Math.min(maxRows, Math.max(1, Math.ceil(devices.length / columns)))
-        : 0
+    readonly property int maxRows: 5
+    readonly property int rows: live ? Math.max(1, devices.length) : 0
 
-    contentWidth: columns === 2 ? 480 : 300
-    contentHeight: listHeight(rows)
-    maxContentHeight: listHeight(maxRows)
+    readonly property int contentWidth: 300
+    readonly property int contentHeight: listHeight(rows)
 
     function listHeight(n) {
         return Tokens.size.control + (n > 0 ? n * (Tokens.size.row + gap) : 0);
@@ -34,7 +30,7 @@ MenuPage {
             (b.connected - a.connected)
             || (b.paired - a.paired)
             || Status.deviceName(a).localeCompare(Status.deviceName(b))
-        ).slice(0, 2 * maxRows);
+        ).slice(0, maxRows);
     }
 
     ColumnLayout {
@@ -64,6 +60,9 @@ MenuPage {
 
             sourceComponent: deviceList
         }
+
+        // Keeps the header at the top while the list is hidden.
+        Item { Layout.fillHeight: true }
     }
 
     Component {
@@ -72,11 +71,9 @@ MenuPage {
         ColumnLayout {
             spacing: menu.gap
 
-            GridLayout {
+            ColumnLayout {
                 Layout.fillWidth: true
-                columns: menu.columns
-                columnSpacing: Tokens.spacing.large
-                rowSpacing: menu.gap
+                spacing: menu.gap
 
                 Repeater {
                     model: menu.devices
@@ -85,7 +82,7 @@ MenuPage {
                         required property var modelData
                         required property int index
 
-                        page: menu
+                        page: menu.page
                         device: modelData
                         entryIndex: index
                     }

@@ -6,10 +6,12 @@ import Quickshell.Networking
 import QtQuick
 import QtQuick.Layouts
 
-MenuPage {
+Item {
     id: menu
 
-    name: "wifi"
+    // The menu page this is a part of.
+    required property var page
+    readonly property bool active: page.active
 
     readonly property var device: Status.wifiDevice
     readonly property bool live: Status.wifiLive
@@ -24,11 +26,10 @@ MenuPage {
     property bool joinedWithPassword: false
     property string notice: ""
 
-    typing: asking !== null && active
+    readonly property bool typing: asking !== null && active
 
-    contentWidth: 300
-    contentHeight: asking ? promptHeight : listHeight(rows)
-    maxContentHeight: Math.max(listHeight(maxRows), promptHeight)
+    readonly property int contentWidth: 300
+    readonly property int contentHeight: asking ? promptHeight : listHeight(rows)
 
     readonly property int noticeHeight: notice !== "" ? gap + Tokens.size.control : 0
     readonly property int promptHeight:
@@ -193,7 +194,7 @@ MenuPage {
                                 readonly property real strength: Status.strength(modelData)
                                 readonly property bool busy: modelData.stateChanging
 
-                                page: menu
+                                page: menu.page
                                 entryIndex: index
                                 current: modelData.connected
                                 clickable: !busy
