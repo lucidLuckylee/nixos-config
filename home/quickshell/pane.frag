@@ -24,6 +24,7 @@ layout(std140, binding = 0) uniform buf {
     float glowStrength;
     vec4 scan;
     float scanStrength;
+    float paneOpacity;  // below 1 the windows and the wallpaper show through
 };
 
 // Distance to a rounded box, negative inside.
@@ -60,5 +61,7 @@ void main() {
 
     float reach = mix(max(strip, 0.0), max(d, 0.0), clamp(stage, 0.0, 1.0));
     float halo = glowStrength * exp(-reach / 14.0) * (1.0 - inside);
-    fragColor = (vec4(pane, 1.0) * inside + vec4(glow.rgb, 1.0) * halo) * qt_Opacity;
+    // The line along the edge stays solid, or the pane would lose its outline.
+    float alpha = mix(paneOpacity, 1.0, edge);
+    fragColor = (vec4(pane * alpha, alpha) * inside + vec4(glow.rgb, 1.0) * halo) * qt_Opacity;
 }

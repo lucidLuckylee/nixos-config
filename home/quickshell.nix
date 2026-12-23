@@ -118,6 +118,9 @@ let
         // The line along the pane's edge; Sway draws the focused window's border in it too.
         readonly property color rim:        "${accent.rim}"
 
+        // How opaque the windows are while they are translucent; the bar's pane follows.
+        readonly property real windowOpacity: ${toString theme.opacity}
+
         // The raster dot, at the same pitch the terminal and Firefox use. Only
         // the flyout draws it — the bar is a flat field (see Bar.qml).
         readonly property color rasterDot: "${accent.rasterDot}"

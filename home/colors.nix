@@ -59,7 +59,7 @@
 
   opacity = 0.9;
 
-  # Window opacity does not apply to the solid Quickshell surfaces.
+  # The Quickshell bar draws its pane at the same opacity (quickshell/Chrome.qml).
 
   # Raster pitch in pixels, shared by terminal, browser and GTK themes.
   dotGap = 8;

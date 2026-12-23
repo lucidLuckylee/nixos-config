@@ -189,6 +189,9 @@ Item {
         readonly property real glowStrength: 0.15
         readonly property color scan: Theme.primary
         readonly property real scanStrength: 0.10
+        // As translucent as the windows, and solid with them (Glass.qml).
+        property real paneOpacity: Glass.on ? Theme.windowOpacity : 1
+        Behavior on paneOpacity { Anim { motion: Motion.effect } }
 
         fragmentShader: Qt.resolvedUrl("pane.frag.qsb")
     }
