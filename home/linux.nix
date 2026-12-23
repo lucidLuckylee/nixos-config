@@ -46,6 +46,27 @@ let
             (builtins.filter (ws: !(ws.urgent or true)) workspaces.named)})$\"] urgent disable" || true
         done
   '';
+
+  # Windows are translucent in two layers: Sway composites every window at
+  # `opacity`, and Ghostty draws its background at the same. This switches
+  # both to opaque and back. The state is the file Ghostty reads its override
+  # from, so it lasts across restarts; `apply` brings Sway in line with it.
+  opacityOverride = "${config.xdg.stateHome}/ghostty-opacity";
+  opaqueToggle = pkgs.writeShellScript "sway-opaque" ''
+    # Usage: sway-opaque toggle|apply
+    file=${opacityOverride}
+    if [ "$1" = toggle ]; then
+      if [ -s "$file" ]; then : > "$file"; else echo "background-opacity = 1" > "$file"; fi
+    fi
+    if [ -s "$file" ]; then level=1; else level=${toString opacity}; fi
+    # The rule is for windows to come, the command for those there are.
+    ${pkgs.sway}/bin/swaymsg -q "for_window [all] opacity $level"
+    ${pkgs.sway}/bin/swaymsg -q "[all] opacity $level"
+    # Ghostty reloads its config on SIGUSR2.
+    ${pkgs.sway}/bin/swaymsg -t get_tree \
+      | ${pkgs.jq}/bin/jq -r '.. | objects | select(.app_id? == "com.mitchellh.ghostty") | .pid' \
+      | ${pkgs.coreutils}/bin/sort -u | while read -r pid; do kill -USR2 "$pid"; done
+  '';
 in {
   imports = [
     ./firefox.nix
@@ -198,6 +219,9 @@ in {
     fi
   '';
 
+  # Where sway-opaque puts Ghostty's opaque background; missing or empty otherwise.
+  programs.ghostty.settings.config-file = "?${opacityOverride}";
+
   # Sway configuration
   wayland.windowManager.sway = {
     enable = true;
@@ -267,6 +291,9 @@ in {
           # --locked so the second press gets through a lock screen, and
           # --no-repeat so holding the key does not blank-unblank in a loop.
           "--locked --no-repeat ${mod}+XF86MonBrightnessDown" = "exec ${blankToggle}";
+
+          # Opaque windows, or translucent ones again ("glass").
+          "${mod}+g" = "exec ${opaqueToggle} toggle";
 
           # Toggle always-on; the bar's coffee pill runs the same script.
           "${mod}+Shift+m" = "exec ${alwaysOn} toggle";
@@ -338,6 +365,8 @@ in {
       # A new Firefox window opened while already on its workspace stays in
       # the background too; elsewhere the assign above already keeps focus put.
       no_focus [app_id="^firefox$"]
+      # A reload puts the opacity rule above back; keep the toggle's state.
+      exec_always ${opaqueToggle} apply
       # Windows are rounded only while they have gaps, and the bar gives them
       # gaps on its stage: the frame's rounding less that gap (Chrome.qml).
       corner_radius 12
