@@ -78,6 +78,7 @@ MenuPage {
 
             Label {
                 anchors.left: parent.left
+                anchors.leftMargin: Tokens.spacing.small
                 anchors.verticalCenter: parent.verticalCenter
 
                 text: Status.volumeText(menu.audio)
@@ -88,9 +89,7 @@ MenuPage {
             }
 
             Chip {
-                // Pin mute to the pill's right edge while its label changes width.
-                x: Math.max(0, Math.min(parent.width - width,
-                                        menu.pillRight - width - menu.pad))
+                anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
 
                 glyph: Status.volumeGlyph(menu.audio)

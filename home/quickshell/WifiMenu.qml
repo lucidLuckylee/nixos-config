@@ -26,7 +26,7 @@ MenuPage {
 
     typing: asking !== null && active
 
-    contentWidth: live ? 300 : Tokens.size.chip
+    contentWidth: 300
     contentHeight: asking ? promptHeight : listHeight(rows)
     maxContentHeight: Math.max(listHeight(maxRows), promptHeight)
 
@@ -121,7 +121,7 @@ MenuPage {
         spacing: menu.gap
 
         RadioHeader {
-            page: menu
+            title: "Wi-Fi"
             onGlyph: String.fromCodePoint(0xf05a9)   // md-wifi
             offGlyph: String.fromCodePoint(0xf05aa)  // md-wifi-off
             live: menu.live
@@ -254,6 +254,7 @@ MenuPage {
                 Layout.preferredHeight: Tokens.size.row
                 verticalAlignment: Text.AlignVCenter
                 visible: menu.networks.length === 0
+                leftPadding: Tokens.spacing.small
                 color: Qt.alpha(Ink.text, 0.7)
                 text: menu.device && menu.device.scannerEnabled
                     ? "scanning…" : "no networks"
@@ -264,6 +265,7 @@ MenuPage {
                 Layout.preferredHeight: Tokens.size.control
                 verticalAlignment: Text.AlignVCenter
                 visible: menu.notice !== ""
+                leftPadding: Tokens.spacing.small
                 text: menu.notice
                 elide: Text.ElideRight
                 color: Theme.hot
@@ -291,7 +293,7 @@ MenuPage {
             Icon {
                 id: lock
                 anchors.left: parent.left
-                anchors.leftMargin: Tokens.spacing.medium
+                anchors.leftMargin: Tokens.spacing.small
                 anchors.verticalCenter: parent.verticalCenter
                 text: String.fromCodePoint(0xf033e)  // md-lock
             }
@@ -324,7 +326,7 @@ MenuPage {
                 id: field
                 anchors.left: parent.left
                 anchors.right: reveal.left
-                anchors.leftMargin: Tokens.spacing.medium
+                anchors.leftMargin: Tokens.spacing.small
                 anchors.rightMargin: Tokens.spacing.small
                 anchors.verticalCenter: parent.verticalCenter
                 clip: true
@@ -370,6 +372,7 @@ MenuPage {
             Layout.preferredHeight: Tokens.size.control
             verticalAlignment: Text.AlignVCenter
             visible: menu.notice !== ""
+            leftPadding: Tokens.spacing.small
             text: menu.notice
             color: Theme.hot
         }

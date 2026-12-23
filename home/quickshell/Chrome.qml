@@ -162,12 +162,6 @@ Item {
     // Share corner geometry with the window input mask.
     readonly property real boxRadius: Math.min(corner, boxHeight)
 
-    // Content coordinates for controls pinned to the pill through menu resizing.
-    readonly property real pillAnchor: tongueX
-
-    // The right edge stays steady when a status label changes width.
-    readonly property real pillRight: hostWidth - liveInset - pad
-
     ShaderEffect {
         anchors.fill: parent
 

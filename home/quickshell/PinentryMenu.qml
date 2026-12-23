@@ -31,6 +31,7 @@ MenuPage {
 
             Label {
                 anchors.left: parent.left
+                anchors.leftMargin: Tokens.spacing.small
                 anchors.verticalCenter: parent.verticalCenter
                 text: Pinentry.title || "gpg-agent"
                 font.pixelSize: Tokens.fontSize.larger
@@ -49,6 +50,7 @@ MenuPage {
             Layout.fillWidth: true
             visible: text !== ""
             text: Pinentry.description
+            leftPadding: Tokens.spacing.small
             wrapMode: Text.Wrap
         }
 
@@ -56,6 +58,7 @@ MenuPage {
             Layout.fillWidth: true
             visible: text !== ""
             text: Pinentry.error
+            leftPadding: Tokens.spacing.small
             wrapMode: Text.Wrap
             color: Theme.hot
         }
@@ -67,7 +70,7 @@ MenuPage {
             Icon {
                 id: label
                 anchors.left: parent.left
-                anchors.leftMargin: Tokens.spacing.medium
+                anchors.leftMargin: Tokens.spacing.small
                 anchors.verticalCenter: parent.verticalCenter
                 text: String.fromCodePoint(0xf033e)  // md-lock
             }

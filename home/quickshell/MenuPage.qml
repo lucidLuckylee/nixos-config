@@ -14,8 +14,6 @@ Item {
     // Set while the page takes typed input: the bar then holds the keyboard and keeps the menu open.
     property bool typing: false
 
-    readonly property real pillAnchor: window.pillAnchor
-    readonly property real pillRight: window.pillRight
     readonly property int pad: window.pad
 
     readonly property bool active: window.open && window.current === name

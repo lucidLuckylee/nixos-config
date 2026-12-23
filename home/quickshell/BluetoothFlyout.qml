@@ -19,7 +19,7 @@ MenuPage {
         ? Math.min(maxRows, Math.max(1, Math.ceil(devices.length / columns)))
         : 0
 
-    contentWidth: !live ? Tokens.size.chip : columns === 2 ? 480 : 300
+    contentWidth: columns === 2 ? 480 : 300
     contentHeight: listHeight(rows)
     maxContentHeight: listHeight(maxRows)
 
@@ -42,7 +42,7 @@ MenuPage {
         spacing: menu.gap
 
         RadioHeader {
-            page: menu
+            title: "Bluetooth"
             onGlyph: String.fromCodePoint(0xf00af)   // md-bluetooth
             offGlyph: String.fromCodePoint(0xf00b2)  // md-bluetooth-off
             live: menu.live
@@ -97,6 +97,7 @@ MenuPage {
                 Layout.preferredHeight: Tokens.size.row
                 verticalAlignment: Text.AlignVCenter
                 visible: menu.devices.length === 0
+                leftPadding: Tokens.spacing.small
                 color: Qt.alpha(Ink.text, 0.7)
                 text: menu.adapter && menu.adapter.discovering
                     ? "scanning…" : "no devices"

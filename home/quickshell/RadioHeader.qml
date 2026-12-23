@@ -1,13 +1,13 @@
-// Menu header for a radio: the power chip under the pill and a scan chip to
-// its left that only shows while the radio is on.
+// Menu header for a radio: its name on the left, and on the right the power
+// button and, while the radio is on, the one that scans.
 
 import QtQuick
 import QtQuick.Layouts
 
-Item {
+RowLayout {
     id: header
 
-    required property var page
+    property string title
     property string onGlyph
     property string offGlyph
     property bool live: false
@@ -19,22 +19,18 @@ Item {
 
     Layout.fillWidth: true
     Layout.preferredHeight: Tokens.size.control
+    spacing: Tokens.spacing.extraSmall
 
-    Chip {
-        id: power
-        x: Math.max(0, Math.min(parent.width - width, header.page.pillAnchor))
-        anchors.verticalCenter: parent.verticalCenter
-
-        glyph: header.live ? header.onGlyph : header.offGlyph
-        active: header.live
-        available: header.available
-        onToggled: header.powerToggled()
+    Label {
+        Layout.fillWidth: true
+        Layout.leftMargin: Tokens.spacing.small
+        text: header.title
+        font.pixelSize: Tokens.fontSize.normal
+        color: Qt.alpha(Ink.text, header.live ? 1 : 0.6)
+        elide: Text.ElideRight
     }
 
     Chip {
-        x: power.x - width - Tokens.spacing.small
-        anchors.verticalCenter: parent.verticalCenter
-
         // Chip animates its own opacity.
         opacity: header.live ? 1 : 0
         visible: opacity > 0
@@ -44,5 +40,12 @@ Item {
         available: header.live
         working: header.scanning
         onToggled: header.scanToggled()
+    }
+
+    Chip {
+        glyph: header.live ? header.onGlyph : header.offGlyph
+        active: header.live
+        available: header.available
+        onToggled: header.powerToggled()
     }
 }

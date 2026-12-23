@@ -1,4 +1,5 @@
-// Bluetooth device status with pairing, connection and forget actions.
+// A Bluetooth device. A click pairs or connects it, or disconnects the
+// connected one; the cross forgets it.
 
 import QtQuick
 import QtQuick.Layouts
@@ -15,6 +16,14 @@ MenuRow {
         || device.state === BluetoothDeviceState.Disconnecting
 
     current: device.connected
+    clickable: !busy
+    onClicked: {
+        // The cross has its own handler.
+        if (forgetHover.hovered) return;
+        if (!known) device.pair();
+        else if (device.connected) device.disconnect();
+        else device.connect();
+    }
 
     readonly property string glyph: {
         const icon = device.icon || "";
@@ -36,8 +45,9 @@ MenuRow {
 
     Icon {
         text: row.glyph
-        color: row.current ? Ink.mark : Qt.alpha(row.tone, 0.75)
+        color: row.current ? Ink.mark : Qt.alpha(row.tone, row.busy ? 1 : 0.75)
         Behavior on color { CAnim { motion: Motion.fastEffect } }
+        Pulse on opacity { running: row.busy }
     }
 
     Label {
@@ -53,16 +63,6 @@ MenuRow {
         visible: row.current && row.device.batteryAvailable
         text: Math.round(row.device.battery * 100) + "%"
         color: row.device.battery < 0.2 ? Theme.hot : Qt.alpha(Ink.mark, 0.8)
-    }
-
-    LinkButton {
-        connected: row.current
-        busy: row.busy
-        onClicked: {
-            if (!row.known) row.device.pair();
-            else if (row.device.connected) row.device.disconnect();
-            else row.device.connect();
-        }
     }
 
     // Only bonded devices can be forgotten.

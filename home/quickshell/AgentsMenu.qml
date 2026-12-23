@@ -104,6 +104,7 @@ MenuPage {
             Layout.preferredHeight: Tokens.size.row
             verticalAlignment: Text.AlignVCenter
             visible: menu.sessions.length === 0
+            leftPadding: Tokens.spacing.small
             color: Qt.alpha(Ink.text, 0.7)
             text: "no sessions"
         }

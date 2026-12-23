@@ -112,6 +112,7 @@ MenuPage {
 
                 Label {
                     Layout.fillWidth: true
+                    Layout.leftMargin: Tokens.spacing.small
                     text: menu.monthNames[menu.viewMonth] + " " + menu.viewYear
                     font.pixelSize: Tokens.fontSize.normal
                     verticalAlignment: Text.AlignVCenter
@@ -224,6 +225,7 @@ MenuPage {
 
                 Label {
                     Layout.fillWidth: true
+                    Layout.leftMargin: Tokens.spacing.small
                     text: menu.weekdayNames[(menu.selected.getDay() + 6) % 7] + " "
                         + Qt.formatDate(menu.selected, "dd.MM.")
                         + (menu.dayEvents.length > 0
@@ -318,13 +320,16 @@ MenuPage {
                                 }
                             }
 
-                            Chip {
+                            // Only a sign of what a click on the row opens: a
+                            // handler of its own here would open it a second time.
+                            Icon {
+                                Layout.rightMargin: Tokens.spacing.extraSmall
                                 visible: row.link !== ""
-                                glyph: String.fromCodePoint(
+                                text: String.fromCodePoint(
                                     row.joinable ? 0xf0567    // md-video
                                                  : 0xf03cc)   // md-open-in-new
-                                active: row.joinable && !row.past
-                                onToggled: Agenda.open(row.link)
+                                color: row.joinable && !row.past ? Ink.mark
+                                    : Qt.alpha(rowHover.hovered ? Theme.textBright : Ink.text, 0.7)
                             }
                         }
                     }
