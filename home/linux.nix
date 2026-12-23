@@ -1,4 +1,4 @@
-{ config, pkgs, ... }:
+{ config, pkgs, lib, ... }:
 
 # Linux home configuration: Sway, user services and platform-specific packages.
 
@@ -168,9 +168,31 @@ in {
     tray = "never";  # No tray icon in Sway bar
   };
 
+  # Refuse a Sway config with errors before anything is linked. Only what
+  # Sway reports about the config counts: where it cannot start at all, the
+  # check says nothing. Unwrapped, because the wrapper starts a D-Bus session
+  # with tools the activation's PATH does not have.
+  home.activation.checkSwayConfig = lib.hm.dag.entryBefore [ "writeBoundary" ] ''
+    runtime=$(mktemp -d)
+    if ! report=$(XDG_RUNTIME_DIR=$runtime WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 \
+          ${pkgs.swayfx-unwrapped}/bin/sway --validate \
+          -c ${config.xdg.configFile."sway/config".source} 2>&1) \
+        && echo "$report" | grep -q "Error on line"; then
+      echo "$report" | grep "Error on line" >&2
+      rm -rf "$runtime"
+      exit 1
+    fi
+    rm -rf "$runtime"
+  '';
+
   # Sway configuration
   wayland.windowManager.sway = {
     enable = true;
+    # SwayFX: Sway with rounded window corners, which the bar's stage uses.
+    package = pkgs.swayfx;
+    # Its renderer needs a GPU, which the build sandbox has not: the check
+    # could only fail there. checkSwayConfig, below, runs it at activation.
+    checkConfig = false;
     config = {
       modifier = mod;
       terminal = "ghostty";
@@ -303,6 +325,10 @@ in {
       # A new Firefox window opened while already on its workspace stays in
       # the background too; elsewhere the assign above already keeps focus put.
       no_focus [app_id="^firefox$"]
+      # Windows are rounded only while they have gaps, and the bar gives them
+      # gaps on its stage: the frame's rounding less that gap (Chrome.qml).
+      corner_radius 12
+      smart_corner_radius on
     '';
   };
 }

@@ -8,6 +8,7 @@ let
 in {
   programs.sway = {
     enable = true;
+    package = pkgs.swayfx;
     wrapperFeatures.gtk = true;
     # The defaults (foot, wmenu, swaylock, ...) go unused; the tools the config
     # does call are installed where they are used.
