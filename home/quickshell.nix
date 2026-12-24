@@ -117,6 +117,7 @@ let
         readonly property string opaque: "${opaque}"
         readonly property string stats: "${stats}"
         readonly property string brightness: "${pkgs.brightnessctl}/bin/brightnessctl"
+        readonly property string ncdu: "${pkgs.ncdu}/bin/ncdu"
         readonly property string commands: "${commands}"
         readonly property string agentSessions: "${agentSessions}"
     }

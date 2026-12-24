@@ -1,4 +1,4 @@
-// gpg-agent passphrase prompt. Enter answers, Escape or the close chip cancels.
+// gpg-agent passphrase prompt. Enter or `unlock` answers, Escape or `cancel` cancels.
 
 import QtQuick
 import QtQuick.Layouts
@@ -25,25 +25,28 @@ MenuPage {
         width: parent.width
         spacing: menu.gap
 
-        Item {
+        RowLayout {
             Layout.fillWidth: true
-            Layout.preferredHeight: Tokens.size.control
+            spacing: Tokens.spacing.small
 
-            Label {
-                anchors.left: parent.left
-                anchors.leftMargin: Tokens.spacing.small
-                anchors.verticalCenter: parent.verticalCenter
-                text: Pinentry.title || "gpg-agent"
-                font.pixelSize: Tokens.fontSize.normal
-                font.bold: true
+            Icon {
+                Layout.leftMargin: Tokens.spacing.small
+                text: String.fromCodePoint(0xf033e)  // md-lock
+                font.pixelSize: Tokens.fontSize.large
+                color: Ink.mark
+                Pulse on opacity {
+                    running: menu.active
+                    period: 2000
+                    low: 0.45
+                }
             }
-
-            Chip {
-                anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
-
-                glyph: String.fromCodePoint(0xf0156)  // md-close
-                onToggled: Pinentry.cancel()
+            Label {
+                Layout.fillWidth: true
+                text: (Pinentry.title || "gpg-agent").toUpperCase()
+                font.bold: true
+                font.letterSpacing: 1
+                color: Theme.textBright
+                elide: Text.ElideRight
             }
         }
 
@@ -64,29 +67,25 @@ MenuPage {
             color: Theme.hot
         }
 
-        Frame {
+        Rectangle {
             Layout.fillWidth: true
             Layout.preferredHeight: Tokens.size.row
-
-            Icon {
-                id: label
-                anchors.left: parent.left
-                anchors.leftMargin: Tokens.spacing.small
-                anchors.verticalCenter: parent.verticalCenter
-                text: String.fromCodePoint(0xf033e)  // md-lock
-            }
+            radius: Tokens.rounding.small
+            color: Ink.paper
+            border.width: 1
+            border.color: Qt.alpha(Ink.mark, field.activeFocus ? 0.8 : 0.3)
 
             TextInput {
                 id: field
-                anchors.left: label.right
+                anchors.left: parent.left
                 anchors.right: parent.right
-                anchors.leftMargin: Tokens.spacing.small
+                anchors.leftMargin: Tokens.spacing.medium
                 anchors.rightMargin: Tokens.spacing.medium
                 anchors.verticalCenter: parent.verticalCenter
                 clip: true
 
                 echoMode: TextInput.Password
-                color: Ink.text
+                color: Theme.textBright
                 selectionColor: Ink.mark
                 selectedTextColor: Ink.marked
                 font.family: Theme.fontFamily
@@ -101,6 +100,24 @@ MenuPage {
                 Keys.onEnterPressed: submit()
                 Keys.onEscapePressed: Pinentry.cancel()
             }
+        }
+
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: Tokens.spacing.small
+
+            HudButton {
+                text: "unlock"
+                focused: true
+                running: menu.active
+                onClicked: field.submit()
+            }
+            HudButton {
+                text: "cancel"
+                running: menu.active
+                onClicked: Pinentry.cancel()
+            }
+            Item { Layout.fillWidth: true }
         }
     }
 }

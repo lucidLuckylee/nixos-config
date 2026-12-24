@@ -48,7 +48,8 @@ Item {
         sourceComponent: ({
             "signal": signalArt, "bluetooth": bluetoothArt, "eye": eyeArt, "zoom": zoomArt,
             "drop": dropArt, "wave": waveArt, "sun": sunArt, "speaker": speakerArt,
-            "mic": micArt, "disk": diskArt, "fan": fanArt, "memory": memoryArt
+            "mic": micArt, "disk": diskArt, "fan": fanArt, "memory": memoryArt,
+            "spinner": spinnerArt
         })[icon.kind] ?? null
     }
 
@@ -393,6 +394,23 @@ Item {
             font.family: Theme.iconFont
             font.pixelSize: 15
             rotation: icon.moving ? icon.phase * 360 : 0
+        }
+    }
+
+    // Something at work: most of a ring, turning.
+    Component {
+        id: spinnerArt
+        Shape {
+            preferredRendererType: Shape.CurveRenderer
+            rotation: icon.moving ? icon.phase * 720 : 0
+
+            ShapePath {
+                fillColor: "transparent"
+                strokeColor: icon.tint
+                strokeWidth: 2
+                capStyle: ShapePath.RoundCap
+                PathAngleArc { centerX: 10; centerY: 10; radiusX: 6; radiusY: 6; startAngle: 0; sweepAngle: 250 }
+            }
         }
     }
 

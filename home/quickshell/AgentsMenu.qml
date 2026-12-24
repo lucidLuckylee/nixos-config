@@ -14,12 +14,18 @@ MenuPage {
     readonly property var sessions: Agents.sessions.slice(0, maxRows)
 
     contentWidth: 480
-    contentHeight: listHeight(Math.max(1, sessions.length))
-    maxContentHeight: listHeight(maxRows)
+    readonly property int headHeight: 44
+    contentHeight: headHeight + gap + listHeight(Math.max(1, sessions.length))
+    maxContentHeight: headHeight + gap + listHeight(maxRows)
 
     function listHeight(n) {
         return n * Tokens.size.row + (n - 1) * gap;
     }
+
+    function count(state) {
+        return String(Agents.sessions.filter(s => s.state === state).length).padStart(2, "0");
+    }
+    readonly property bool asked: Agents.sessions.some(s => s.state === "waiting")
 
     function folder(session) {
         return session.cwd.split("/").pop();
@@ -45,6 +51,33 @@ MenuPage {
         anchors.fill: parent
         spacing: menu.gap
 
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.preferredHeight: menu.headHeight
+            spacing: Tokens.spacing.large
+
+            Readout {
+                value: String(Agents.sessions.length).padStart(2, "0")
+                caption: Agents.sessions.length === 1 ? "session" : "sessions"
+                size: 22
+            }
+            Readout {
+                value: menu.count("working")
+                caption: "working"
+                size: 22
+                tint: value === "00" ? Theme.textBright : Ink.mark
+            }
+            Readout {
+                visible: menu.asked
+                value: menu.count("waiting")
+                caption: "waiting"
+                size: 22
+                tint: Theme.hot
+                ink: Theme.hot
+            }
+            Item { Layout.fillWidth: true }
+        }
+
         Repeater {
             model: menu.sessions
 
@@ -64,10 +97,20 @@ MenuPage {
                 clickable: !!modelData.window
                 onClicked: Agents.focus(modelData)
 
+                HudIcon {
+                    visible: row.status === "working"
+                    kind: "spinner"
+                    size: 14
+                    tint: Ink.mark
+                    running: menu.active
+                }
                 Icon {
+                    visible: row.status !== "working"
+                    Layout.preferredWidth: 14
+                    horizontalAlignment: Text.AlignHCenter
                     text: Agents.glyph(row.status)
                     color: row.ink
-                    opacity: row.status === "working" ? Agents.beat : 1
+                    Pulse on opacity { running: row.current && menu.active }
                 }
 
                 Label {
@@ -90,11 +133,18 @@ MenuPage {
                 }
 
                 Label {
-                    Layout.preferredWidth: 96
+                    text: row.status.toUpperCase()
+                    font.pixelSize: 9
+                    font.letterSpacing: 1
+                    color: row.status === "working" ? Ink.mark : row.ink
+                }
+                Label {
+                    Layout.preferredWidth: 52
                     Layout.rightMargin: Tokens.spacing.extraSmall
                     horizontalAlignment: Text.AlignRight
-                    text: row.status + " " + menu.age(row.modelData, clock.date.getTime())
-                    color: row.ink
+                    text: menu.age(row.modelData, clock.date.getTime())
+                    font.bold: true
+                    color: row.status === "error" || row.current ? Theme.hot : Theme.textBright
                 }
             }
         }

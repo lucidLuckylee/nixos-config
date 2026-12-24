@@ -1,4 +1,5 @@
-// A list row in a menu: its text in the accent while `current`, brighter under the pointer, and a
+// A list row in a menu: its text in the accent while `current`, brighter under the pointer, under the
+// lit block while `selected`, and a
 // staggered fade-in each time the menu opens. Rows recreated by a model update
 // while the menu is already open appear in place instead of popping in again.
 
@@ -21,7 +22,7 @@ Item {
     property bool selected: false
     // What the row's text is drawn in unless it is current.
     readonly property color tone:
-        selected || clickable && hoverable && hover.hovered ? Theme.textBright : Ink.text
+        selected ? Ink.marked : clickable && hoverable && hover.hovered ? Theme.textBright : Ink.text
 
     signal clicked()
 
@@ -45,6 +46,21 @@ Item {
         id: entry
         PauseAnimation { duration: row.entryIndex * 25 }
         Anim { target: row; property: "opacity"; to: 1; motion: Motion.effect }
+    }
+
+    // Picked: a button under the lit block with the cut corner.
+    Rectangle {
+        anchors.fill: parent
+        visible: row.selected
+        radius: 6
+        color: Ink.paper
+    }
+    Cut {
+        anchors.fill: parent
+        radius: 6
+        corner: 13
+        shown: row.selected
+        running: row.page.active
     }
 
     HoverHandler {

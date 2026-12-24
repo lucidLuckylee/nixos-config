@@ -1,7 +1,8 @@
 // The control panel: a tile per switch, the levels as liquids, and the
 // machine's readings. Nothing swaps views: the Wi-Fi and the Bluetooth tile
 // open their list under the first row of tiles, the volume's reading opens
-// the outputs under the levels and the readings open theirs at the bottom;
+// the outputs under the levels, and the disk's reading and the machine's open
+// what fills the disk and the rest of the readings at the bottom;
 // the panel grows, and the same click closes it again.
 
 import Quickshell
@@ -15,12 +16,13 @@ MenuPage {
 
     name: "control"
 
-    // What is opened in place: "wifi", "bluetooth", "sound", "system" or "".
+    // What is opened in place: "wifi", "bluetooth", "sound", "system", "storage" or "".
     property string opened: ""
     function toggle(section) {
         opened = opened === section ? "" : section;
     }
     onActiveChanged: if (!active) opened = ""
+    onOpenedChanged: if (opened !== "storage") storage.picked = ""
 
     typing: opened === "wifi" && wifi.typing
 
@@ -36,7 +38,7 @@ MenuPage {
 
     contentWidth: 348
     contentHeight: 2 * tileHeight + gap + listHeight + 14 + meters * meterHeight + soundHeight + 12
-        + readoutHeight + (opened === "system" ? systemHeight : 0)
+        + readoutHeight + (opened === "system" ? systemHeight : 0) + storageHeight
 
     // The lists grow and shrink as the panel around them does.
     property real listShown: listHeight
@@ -48,6 +50,12 @@ MenuPage {
     Behavior on soundShown {
         id: sounding
         Anim { motion: sounding.targetValue > menu.soundShown ? Motion.fastSpatial : Motion.standard }
+    }
+    readonly property int storageHeight: opened === "storage" ? storage.contentHeight + Tokens.spacing.medium : 0
+    property real storageShown: storageHeight
+    Behavior on storageShown {
+        id: storing
+        Anim { motion: storing.targetValue > menu.storageShown ? Motion.fastSpatial : Motion.standard }
     }
     property real systemShown: opened === "system" ? systemHeight : 0
     Behavior on systemShown {
@@ -449,11 +457,11 @@ MenuPage {
             color: Qt.alpha(Ink.text, 0.25)
         }
 
-        // The battery, and the machine's readings as one button that opens them.
+        // The battery, and the machine's readings as two buttons that open more.
         RowLayout {
             Layout.fillWidth: true
             Layout.preferredHeight: menu.readoutHeight
-            spacing: Tokens.spacing.medium
+            spacing: Tokens.spacing.small
 
             RowLayout {
                 visible: Status.hasBattery
@@ -489,6 +497,59 @@ MenuPage {
                 }
             }
 
+            // The disk opens what fills it.
+            Item {
+                id: disk
+
+                readonly property bool lit: menu.opened === "storage"
+                readonly property color ink: lit ? Ink.marked : menu.diskTight ? Theme.hot : Ink.text
+
+                Layout.preferredWidth: 98
+                Layout.fillHeight: true
+
+                Rectangle {
+                    anchors.fill: parent
+                    radius: Tokens.rounding.small
+                    color: Qt.alpha(Theme.background, diskHover.hovered ? 0.55 : 0.35)
+                    Behavior on color { CAnim { motion: Motion.fastEffect } }
+                }
+                Cut {
+                    anchors.fill: parent
+                    shown: disk.lit
+                    running: menu.active
+                }
+
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: 10
+                    anchors.rightMargin: 10
+                    spacing: 6
+
+                    HudIcon {
+                        kind: "disk"
+                        value: menu.diskUsed
+                        tint: disk.ink
+                        running: menu.active
+                    }
+                    Readout {
+                        value: menu.stats ? menu.gigabytes(menu.stats.diskFree) : "--"
+                        unit: "G"
+                        caption: "free"
+                        size: 17
+                        tint: disk.lit ? Ink.marked : menu.diskTight ? Theme.hot : Theme.textBright
+                        ink: disk.ink
+                    }
+                    Item { Layout.fillWidth: true }
+                }
+
+                HoverHandler {
+                    id: diskHover
+                    cursorShape: Qt.PointingHandCursor
+                }
+                TapHandler { onTapped: menu.toggle("storage") }
+            }
+
+            // The processor and its heat open the rest of the readings.
             Item {
                 id: machine
 
@@ -516,21 +577,6 @@ MenuPage {
                     anchors.rightMargin: 10
                     spacing: 6
 
-                    HudIcon {
-                        kind: "disk"
-                        value: menu.diskUsed
-                        tint: machine.lit ? Ink.marked : menu.diskTight ? Theme.hot : Ink.text
-                        running: menu.active
-                    }
-                    Readout {
-                        value: menu.stats ? menu.gigabytes(menu.stats.diskFree) : "--"
-                        unit: "G"
-                        caption: "free"
-                        size: 17
-                        tint: machine.lit ? Ink.marked : menu.diskTight ? Theme.hot : Theme.textBright
-                        ink: machine.lit ? Ink.marked : menu.diskTight ? Theme.hot : Ink.text
-                    }
-                    Item { Layout.fillWidth: true }
                     Equaliser {
                         Layout.alignment: Qt.AlignVCenter
                         levels: menu.thirds
@@ -571,6 +617,26 @@ MenuPage {
                     cursorShape: Qt.PointingHandCursor
                 }
                 TapHandler { onTapped: menu.toggle("system") }
+            }
+        }
+
+        // What fills the disk, opened in place.
+        Item {
+            Layout.fillWidth: true
+            Layout.preferredHeight: Math.max(0, menu.storageShown)
+            clip: true
+
+            StorageSection {
+                id: storage
+                y: Tokens.spacing.medium
+                width: parent.width
+                height: contentHeight
+                free: menu.stats ? menu.stats.diskFree : Disk.free
+                tight: menu.diskTight
+                running: menu.active && menu.opened === "storage"
+                opacity: menu.opened === "storage" ? 1 : 0
+                visible: opacity > 0
+                Behavior on opacity { Anim { motion: Motion.fastEffect } }
             }
         }
 

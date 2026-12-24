@@ -1,11 +1,12 @@
-// The newest mails. A click on one opens it to read. One that asks for a
-// click, like a confirmation mail, names where its link leads, and a click
-// there opens it; one that brings a calendar invitation can put it into the
-// calendar.
+// The newest mails. A click on one opens it in place, under its line, and
+// the same click closes it. One that asks for a click, like a confirmation
+// mail, names where its link leads, and a click there opens it; one that
+// brings a calendar invitation can put it into the calendar.
 //
 // Keys: j/k or the arrows move through the list and scroll an open mail,
-// Enter, l or Right opens the picked mail, h, Left or Escape goes back. In an
-// open mail Tab moves between its actions and Enter runs the underlined one.
+// Enter, l or Right opens the picked mail and Enter runs the lit button of an
+// open one, h, Left or Escape closes it, Tab moves between its buttons, and
+// 1 to 4 pick what is listed.
 
 import Quickshell
 import QtQuick
@@ -18,16 +19,33 @@ MenuPage {
 
     readonly property int gap: Tokens.spacing.extraSmall
     readonly property int maxRows: 8
-    readonly property var messages: Mail.messages.slice(0, maxRows)
+    readonly property int headHeight: 44
+
+    // What is listed: "all", "unread", "links" or "invites".
+    property string filter: "all"
+    readonly property var filters: ["all", "unread", "links", "invites"]
+    onFilterChanged: {
+        reading = null;
+        cursor = -1;
+    }
+    readonly property var messages: Mail.messages.filter(m =>
+        filter === "unread" ? m.unseen : filter === "links" ? !!m.link
+            : filter === "invites" ? !!m.invite : true).slice(0, maxRows)
 
     // The mail that is open to read.
     property var reading: null
     onActiveChanged: {
         if (active) Mail.refreshIfStale();
-        else reading = null;
+        else {
+            reading = null;
+            filter = "all";
+        }
         cursor = -1;
     }
     onReadingChanged: act = 0
+    function toggle(message) {
+        reading = reading && reading.uid === message.uid ? null : message;
+    }
 
     // The row picked with the keyboard; none until a key is used.
     property int cursor: -1
@@ -36,11 +54,17 @@ MenuPage {
         if (!reading) return [];
         const offered = [];
         if (reading.invite && !["", "…", "done"].includes(action(reading))) offered.push("invite");
-        if (reading.link) offered.push("link");
+        if (reading.link) offered.push("link", "copy");
         return offered;
     }
     property int act: 0
     readonly property string focusedAction: actions[Math.min(act, actions.length - 1)] ?? ""
+
+    function run(what) {
+        if (what === "invite") Mail.apply(reading);
+        else if (what === "link") Mail.open(reading.link);
+        else if (what === "copy") Quickshell.clipboardText = reading.link;
+    }
 
     function key(event) {
         if (event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return false;
@@ -49,18 +73,22 @@ MenuPage {
         const up = k === Qt.Key_K || k === Qt.Key_Up;
         const enter = k === Qt.Key_Return || k === Qt.Key_Enter;
 
+        if (k >= Qt.Key_1 && k <= Qt.Key_4) {
+            filter = filters[k - Qt.Key_1];
+            return true;
+        }
+
         if (reading) {
             if (k === Qt.Key_Escape || k === Qt.Key_H || k === Qt.Key_Left) {
                 reading = null;
             } else if (down || up) {
-                const most = Math.max(0, page.contentHeight - page.height);
-                page.contentY = Math.max(0, Math.min(most, page.contentY + (down ? 48 : -48)));
+                scroll = Math.max(0, Math.min(bodyHeight - bodyShown, scroll + (down ? 48 : -48)));
             } else if (k === Qt.Key_Tab || k === Qt.Key_Backtab) {
                 const n = actions.length;
                 if (n > 0) act = (Math.min(act, n - 1) + (k === Qt.Key_Tab ? 1 : n - 1)) % n;
             } else if (enter) {
-                if (focusedAction === "invite") Mail.apply(reading);
-                else if (focusedAction === "link") Mail.open(reading.link);
+                if (focusedAction !== "") run(focusedAction);
+                else reading = null;
             } else {
                 return false;
             }
@@ -78,13 +106,34 @@ MenuPage {
         return true;
     }
 
-    contentWidth: 560
-    contentHeight: reading ? listHeight(maxRows) : listHeight(Math.max(1, messages.length))
-    maxContentHeight: listHeight(maxRows)
-
-    function listHeight(n) {
-        return Tokens.size.control + n * (Tokens.size.row + gap);
+    // An open mail's text, measured here so that the panel knows how far to grow.
+    readonly property int bodyWidth: contentWidth - 2 * Tokens.spacing.medium
+    readonly property int bodyLimit: 176
+    Label {
+        id: measure
+        visible: false
+        width: menu.bodyWidth
+        text: menu.reading ? menu.reading.body : ""
+        textFormat: Text.PlainText
+        wrapMode: Text.Wrap
+        lineHeight: 1.25
     }
+    readonly property real bodyHeight: measure.implicitHeight
+    readonly property real bodyShown: Math.min(bodyLimit, bodyHeight)
+    // How far an open mail's text is scrolled.
+    property real scroll: 0
+    Connections {
+        target: menu
+        function onReadingChanged() { menu.scroll = 0; }
+    }
+
+    readonly property int inviteHeight: 24
+    readonly property int actionsHeight: 34
+    readonly property real openHeight: !reading ? 0
+        : 6 + (reading.invite ? inviteHeight : 0) + bodyShown + (actions.length > 0 ? actionsHeight : 0) + 8
+
+    contentWidth: 560
+    contentHeight: headHeight + gap + Math.max(1, messages.length) * (Tokens.size.row + gap) + openHeight
 
     function age(date, now) {
         const minutes = Math.max(0, Math.floor((now - date.getTime()) / 60000));
@@ -116,120 +165,269 @@ MenuPage {
         enabled: menu.active
     }
 
-    // Words that act on a click.
-    component Action: Label {
-        id: action
-        // The one Enter runs.
-        property bool focused: false
-        signal triggered()
-        color: actHover.hovered ? Theme.textBright : Ink.mark
-        font.underline: focused
-        HoverHandler {
-            id: actHover
-            cursorShape: Qt.PointingHandCursor
-        }
-        TapHandler { onTapped: action.triggered() }
+    // Unread mail breathes.
+    property real breath: 1
+    Pulse on breath {
+        running: menu.active && Mail.unseen > 0
+        period: 2000
+        low: 0.45
     }
 
     ColumnLayout {
         anchors.fill: parent
         spacing: menu.gap
-        visible: menu.reading === null
 
         RowLayout {
             Layout.fillWidth: true
-            Layout.preferredHeight: Tokens.size.control
+            Layout.preferredHeight: menu.headHeight
+            spacing: Tokens.spacing.large
 
-            Label {
-                Layout.fillWidth: true
-                Layout.leftMargin: Tokens.spacing.small
-                text: "Mail" + (Mail.unseen > 0 ? "  ·  " + Mail.unseen + " unread" : "")
-                font.pixelSize: Tokens.fontSize.normal
-                font.bold: true
+            Readout {
+                value: String(Mail.unseen).padStart(2, "0")
+                caption: "unread"
+                size: 22
+                tint: Mail.unseen > 0 ? Ink.mark : Theme.textBright
             }
+            Readout {
+                value: String(Mail.messages.length).padStart(2, "0")
+                caption: "inbox"
+                size: 22
+            }
+            Item { Layout.fillWidth: true }
+            RowLayout {
+                Layout.alignment: Qt.AlignTop
+                spacing: Tokens.spacing.small
 
-            Chip {
-                glyph: String.fromCodePoint(
-                    Mail.failed ? 0xf04e7    // md-sync-alert
-                                : 0xf04e6)   // md-sync
-                available: !Mail.syncing
-                working: Mail.syncing
-                onToggled: Mail.refresh()
+                Repeater {
+                    model: menu.filters
+
+                    HudButton {
+                        required property string modelData
+                        text: modelData.charAt(0).toUpperCase() + modelData.slice(1)
+                        focused: menu.filter === modelData
+                        running: menu.active
+                        onClicked: menu.filter = modelData
+                    }
+                }
+                SyncMark {
+                    working: Mail.syncing
+                    failed: Mail.failed
+                    onTriggered: Mail.refresh()
+                }
             }
         }
 
         Repeater {
             model: menu.messages
 
-            MenuRow {
-                id: row
+            ColumnLayout {
+                id: entry
 
                 required property var modelData
                 required property int index
 
-                readonly property bool linked: !!modelData.link
+                readonly property bool opened: menu.reading !== null && menu.reading.uid === modelData.uid
 
-                page: menu
-                entryIndex: index
-                current: modelData.unseen
-                selected: index === menu.cursor
-                clickable: true
-                onClicked: {
-                    // The link has its own handler.
-                    if (jumpHover.hovered) return;
-                    menu.cursor = index;
-                    menu.reading = modelData;
-                }
+                Layout.fillWidth: true
+                spacing: 0
 
-                Label {
-                    Layout.preferredWidth: 130
-                    text: row.modelData.from
-                    font.bold: row.current
-                    elide: Text.ElideRight
-                    color: row.current && !row.selected ? Ink.mark : row.tone
-                }
+                MenuRow {
+                    id: row
 
-                Label {
-                    Layout.fillWidth: true
-                    text: row.modelData.subject
-                    elide: Text.ElideRight
-                    color: row.current && !row.selected ? Ink.mark : Qt.alpha(row.tone, row.selected ? 1 : 0.85)
-                }
+                    readonly property bool linked: !!entry.modelData.link
+                    readonly property bool fresh: entry.modelData.unseen && !selected
 
-                Icon {
-                    visible: !!row.modelData.invite
-                    text: String.fromCodePoint(0xf00f6)  // md-calendar-today
-                    color: Ink.dim
-                }
-
-                // Where the mail's link leads; a click here opens it.
-                RowLayout {
-                    visible: row.linked
-                    spacing: Tokens.spacing.extraSmall
+                    page: menu
+                    entryIndex: entry.index
+                    current: entry.modelData.unseen
+                    selected: entry.opened || entry.index === menu.cursor
+                    clickable: true
+                    onClicked: {
+                        // The link has its own handler.
+                        if (jumpHover.hovered) return;
+                        menu.toggle(entry.modelData);
+                        menu.cursor = menu.reading ? entry.index : -1;
+                    }
 
                     Icon {
-                        text: String.fromCodePoint(0xf03cc)  // md-open-in-new
-                        color: jumpHover.hovered ? Theme.textBright : Ink.mark
-                    }
-                    Label {
-                        Layout.maximumWidth: 150
-                        text: row.modelData.host ?? ""
-                        elide: Text.ElideMiddle
-                        color: jumpHover.hovered ? Theme.textBright : Ink.mark
+                        text: String.fromCodePoint(
+                            entry.modelData.unseen ? 0xf01ee    // md-email
+                                                   : 0xf01ef)   // md-email-open
+                        color: row.selected ? Ink.marked : row.fresh ? Ink.mark : Ink.dim
+                        opacity: row.fresh ? menu.breath : 1
                     }
 
-                    HoverHandler {
-                        id: jumpHover
-                        cursorShape: Qt.PointingHandCursor
+                    Label {
+                        Layout.preferredWidth: 126
+                        text: entry.modelData.from
+                        font.bold: row.current || row.selected
+                        elide: Text.ElideRight
+                        color: row.fresh ? Ink.mark : row.tone
                     }
-                    TapHandler { onTapped: Mail.open(row.modelData.link) }
+
+                    Label {
+                        Layout.fillWidth: true
+                        text: entry.modelData.subject
+                        elide: Text.ElideRight
+                        color: row.fresh ? Ink.mark : Qt.alpha(row.tone, row.selected ? 1 : 0.85)
+                    }
+
+                    Icon {
+                        visible: !!entry.modelData.invite
+                        text: String.fromCodePoint(0xf00f6)  // md-calendar-today
+                        color: row.selected ? Ink.marked : Ink.mark
+                        opacity: row.selected ? 1 : menu.breath
+                    }
+
+                    // Where the mail's link leads; a click here opens it.
+                    RowLayout {
+                        visible: row.linked && !entry.opened
+                        spacing: Tokens.spacing.extraSmall
+
+                        readonly property color ink: row.selected ? Ink.marked
+                            : jumpHover.hovered ? Theme.textBright : Ink.mark
+
+                        Icon {
+                            text: String.fromCodePoint(0xf03cc)  // md-open-in-new
+                            color: parent.ink
+                        }
+                        Label {
+                            Layout.maximumWidth: 150
+                            text: entry.modelData.host ?? ""
+                            elide: Text.ElideMiddle
+                            color: parent.ink
+                        }
+
+                        HoverHandler {
+                            id: jumpHover
+                            cursorShape: Qt.PointingHandCursor
+                        }
+                        TapHandler { onTapped: Mail.open(entry.modelData.link) }
+                    }
+
+                    Label {
+                        Layout.preferredWidth: 28
+                        Layout.rightMargin: row.selected ? 6 : 0
+                        horizontalAlignment: Text.AlignRight
+                        text: menu.age(entry.modelData.date, clock.date.getTime())
+                        color: row.selected ? Ink.marked : Ink.dim
+                    }
                 }
 
-                Label {
-                    Layout.preferredWidth: 28
-                    horizontalAlignment: Text.AlignRight
-                    text: menu.age(row.modelData.date, clock.date.getTime())
-                    color: Ink.dim
+                // The mail, opened in place.
+                Item {
+                    id: inside
+
+                    property real shown: entry.opened ? menu.openHeight : 0
+                    Behavior on shown {
+                        id: opening
+                        Anim { motion: opening.targetValue > inside.shown ? Motion.fastSpatial : Motion.standard }
+                    }
+
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: Math.max(0, shown)
+                    visible: shown > 0.5
+                    clip: true
+
+                    Column {
+                        x: Tokens.spacing.medium
+                        y: 6
+                        width: menu.bodyWidth
+                        opacity: entry.opened ? 1 : 0
+                        Behavior on opacity { Anim { motion: Motion.fastEffect } }
+
+                        RowLayout {
+                            visible: !!entry.modelData.invite
+                            width: parent.width
+                            height: menu.inviteHeight
+                            spacing: Tokens.spacing.small
+
+                            Icon {
+                                text: String.fromCodePoint(0xf00f6)  // md-calendar-today
+                                color: Ink.mark
+                            }
+                            Label {
+                                Layout.fillWidth: true
+                                text: parent.visible
+                                    ? (entry.modelData.invite.method === "CANCEL" ? "cancelled: " : "")
+                                        + menu.when(entry.modelData.invite) + "  " + entry.modelData.invite.summary
+                                    : ""
+                                font.bold: true
+                                elide: Text.ElideRight
+                                color: Ink.mark
+                            }
+                            Label {
+                                readonly property string state: parent.visible ? menu.action(entry.modelData) : ""
+                                visible: state === "…" || state === "done"
+                                text: state === "done" ? "in the calendar" : "working…"
+                                color: Ink.dim
+                            }
+                        }
+
+                        Item {
+                            width: parent.width
+                            height: menu.bodyShown
+
+                            Flickable {
+                                id: body
+
+                                anchors.fill: parent
+                                contentHeight: prose.implicitHeight
+                                contentY: entry.opened ? menu.scroll : 0
+                                onMovementEnded: if (entry.opened) menu.scroll = contentY
+                                boundsBehavior: Flickable.StopAtBounds
+                                clip: true
+
+                                Label {
+                                    id: prose
+                                    width: body.width
+                                    // Only the open mail lays its text out.
+                                    text: inside.visible ? entry.modelData.body : ""
+                                    textFormat: Text.PlainText
+                                    wrapMode: Text.Wrap
+                                    lineHeight: 1.25
+                                    color: Theme.textBright
+                                }
+                            }
+
+                            // More below: the text fades out.
+                            Rectangle {
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                anchors.bottom: parent.bottom
+                                height: 18
+                                visible: body.contentHeight - body.contentY - body.height > 2
+                                gradient: Gradient {
+                                    GradientStop { position: 0; color: "transparent" }
+                                    GradientStop { position: 1; color: Qt.alpha(Theme.background, 0.5) }
+                                }
+                            }
+                        }
+
+                        Item {
+                            visible: entry.opened && menu.actions.length > 0
+                            width: parent.width
+                            height: menu.actionsHeight
+
+                            Row {
+                                anchors.bottom: parent.bottom
+                                spacing: Tokens.spacing.small
+
+                                Repeater {
+                                    model: entry.opened ? menu.actions : []
+
+                                    HudButton {
+                                        required property string modelData
+                                        text: modelData === "invite" ? menu.action(entry.modelData)
+                                            : modelData === "link" ? "open " + entry.modelData.host : "copy link"
+                                        focused: menu.focusedAction === modelData
+                                        running: menu.active
+                                        onClicked: menu.run(modelData)
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -245,133 +443,5 @@ MenuPage {
         }
 
         Item { Layout.fillHeight: true }
-    }
-
-    // One mail, open to read.
-    ColumnLayout {
-        anchors.fill: parent
-        spacing: Tokens.spacing.small
-        visible: menu.reading !== null
-
-        RowLayout {
-            Layout.fillWidth: true
-            Layout.preferredHeight: Tokens.size.control
-            spacing: Tokens.spacing.extraSmall
-
-            Chip {
-                glyph: String.fromCodePoint(0xf0141)  // md-chevron-left
-                onToggled: menu.reading = null
-            }
-
-            Label {
-                Layout.fillWidth: true
-                text: menu.reading ? menu.reading.from : ""
-                font.pixelSize: Tokens.fontSize.normal
-                font.bold: true
-                elide: Text.ElideRight
-            }
-
-            Label {
-                Layout.rightMargin: Tokens.spacing.small
-                text: menu.reading ? Qt.formatDateTime(menu.reading.date, "dd.MM. HH:mm") : ""
-                color: Ink.dim
-            }
-        }
-
-        Label {
-            Layout.fillWidth: true
-            Layout.leftMargin: Tokens.spacing.small
-            Layout.rightMargin: Tokens.spacing.small
-            text: menu.reading ? menu.reading.subject : ""
-            wrapMode: Text.Wrap
-            maximumLineCount: 2
-            elide: Text.ElideRight
-            color: Theme.textBright
-        }
-
-        RowLayout {
-            Layout.fillWidth: true
-            Layout.leftMargin: Tokens.spacing.small
-            Layout.rightMargin: Tokens.spacing.small
-            visible: menu.reading !== null && !!menu.reading.invite
-            spacing: Tokens.spacing.small
-
-            Icon {
-                text: String.fromCodePoint(0xf00f6)  // md-calendar-today
-                color: Ink.dim
-            }
-            Label {
-                Layout.fillWidth: true
-                text: parent.visible
-                    ? (menu.reading.invite.method === "CANCEL" ? "cancelled: " : "")
-                        + menu.when(menu.reading.invite) + "  " + menu.reading.invite.summary
-                    : ""
-                elide: Text.ElideRight
-            }
-            Action {
-                text: parent.visible ? menu.action(menu.reading) : ""
-                visible: text !== ""
-                focused: menu.focusedAction === "invite"
-                onTriggered: Mail.apply(menu.reading)
-            }
-        }
-
-        RowLayout {
-            Layout.fillWidth: true
-            Layout.leftMargin: Tokens.spacing.small
-            visible: menu.reading !== null && !!menu.reading.link
-            spacing: Tokens.spacing.small
-
-            Icon {
-                text: String.fromCodePoint(0xf03cc)  // md-open-in-new
-                color: Ink.mark
-            }
-            Action {
-                text: parent.visible ? "open " + menu.reading.host : ""
-                focused: menu.focusedAction === "link"
-                onTriggered: Mail.open(menu.reading.link)
-            }
-        }
-
-        Item {
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-
-            Flickable {
-                id: page
-
-                readonly property bool scrollable: contentHeight > height
-
-                anchors.fill: parent
-                anchors.leftMargin: Tokens.spacing.small
-                anchors.rightMargin: Tokens.spacing.small
-                contentHeight: prose.implicitHeight
-                boundsBehavior: Flickable.StopAtBounds
-                clip: true
-
-                Connections {
-                    target: menu
-                    function onReadingChanged() { page.contentY = 0; }
-                }
-
-                Label {
-                    id: prose
-                    width: page.width - Tokens.spacing.small
-                    text: menu.reading ? menu.reading.body : ""
-                    textFormat: Text.PlainText
-                    wrapMode: Text.Wrap
-                    lineHeight: 1.25
-                }
-            }
-
-            Rectangle {
-                visible: page.scrollable
-                anchors.right: parent.right
-                y: page.visibleArea.yPosition * parent.height
-                width: 2
-                height: page.visibleArea.heightRatio * parent.height
-                color: Ink.faint
-            }
-        }
     }
 }

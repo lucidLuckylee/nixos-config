@@ -40,15 +40,10 @@ Item {
         height: 22
         anchors.verticalCenter: parent.verticalCenter
 
-        color: "transparent"
-
-        Rectangle {
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.bottom: parent.bottom
-            height: 1
-            color: Qt.alpha(Theme.warm, 0.6)
-        }
+        radius: 6
+        color: Ink.paper
+        border.width: 1
+        border.color: Qt.alpha(Theme.primary, 0.5)
 
         TextInput {
             id: field
@@ -58,7 +53,7 @@ Item {
             verticalAlignment: TextInput.AlignVCenter
             clip: true
 
-            color: Theme.warm
+            color: Theme.textBright
             selectionColor: Theme.primary
             selectedTextColor: Theme.background
             font.family: Theme.fontFamily
@@ -106,16 +101,33 @@ Item {
             required property string modelData
             required property int index
 
-            width: Math.max(24, Math.ceil(label.implicitWidth) + 14)
+            width: Math.max(24, Math.ceil(label.implicitWidth) + 18)
             height: list.height
             // A match that does not fit whole is left out, not cut.
             visible: x - list.contentX + width <= list.width
 
+            Rectangle {
+                anchors.fill: pick
+                visible: entry.ListView.isCurrentItem
+                radius: 6
+                color: Ink.paper
+            }
+            Cut {
+                id: pick
+                anchors.centerIn: parent
+                width: parent.width
+                height: 22
+                radius: 6
+                corner: 9
+                shown: entry.ListView.isCurrentItem
+                running: launcher.active
+            }
             Label {
                 id: label
                 anchors.centerIn: parent
                 text: entry.modelData
-                color: entry.ListView.isCurrentItem ? Theme.primary : Theme.warm
+                font.bold: entry.ListView.isCurrentItem
+                color: entry.ListView.isCurrentItem ? Ink.marked : Theme.warm
             }
 
             TapHandler { onTapped: Launcher.run(entry.modelData) }
