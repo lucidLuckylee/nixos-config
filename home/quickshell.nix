@@ -213,6 +213,28 @@ in {
     ''}";
   };
 
+  # What fills the disk, for the bar's storage readout. Scanning takes a few
+  # minutes, so it runs in the background at idle priority and the bar reads
+  # the stored result (disk-usage.py).
+  systemd.user.services.disk-usage = {
+    Unit.Description = "Measure what fills the disk";
+    Service = {
+      Type = "oneshot";
+      Environment = "PATH=${lib.makeBinPath [ pkgs.coreutils pkgs.nix ]}";
+      ExecStart = "${pkgs.python3}/bin/python3 ${./disk-usage.py} %C/quickshell/disk.json";
+      Nice = 19;
+      IOSchedulingClass = "idle";
+    };
+  };
+  systemd.user.timers.disk-usage = {
+    Unit.Description = "Measure what fills the disk a few times a day";
+    Timer = {
+      OnStartupSec = "5min";
+      OnUnitActiveSec = "6h";
+    };
+    Install.WantedBy = [ "timers.target" ];
+  };
+
   # Include the config store path in ExecStart so Home Manager restarts the
   # service whenever a QML component changes.
   systemd.user.services.quickshell = {
