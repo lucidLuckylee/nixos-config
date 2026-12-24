@@ -16,43 +16,10 @@ let
     state = "${config.xdg.stateHome}/ghostty-opacity";
   };
 
-  # df is the only polled readout; expose a store-backed helper to the service.
-  diskFree = pkgs.writeShellScript "disk-free" ''
-    ${pkgs.coreutils}/bin/df -h --output=avail / | ${pkgs.coreutils}/bin/tail -n1
-  '';
-
-  # CPU load, memory, CPU temperature and the root disk as one JSON line every
-  # two seconds, for as long as the system menu is open.
+  # The machine's readings for the control panel, one JSON line every 1.5 s
+  # for as long as it is open (stats.py).
   stats = pkgs.writeShellScript "system-stats" ''
-    export PATH=${lib.makeBinPath [ pkgs.coreutils pkgs.gawk ]}
-    for hwmon in /sys/class/hwmon/hwmon*; do
-      case "$(cat "$hwmon/name" 2>/dev/null)" in
-        k10temp|coretemp|zenpower) sensor=$hwmon/temp1_input ;;
-      esac
-    done
-
-    last_total=0
-    # A killed Quickshell leaves this script running: end when it is gone.
-    while kill -0 "$PPID" 2>/dev/null; do
-      read -r _ user nice system idle iowait irq softirq steal _ < /proc/stat
-      total=$((user + nice + system + idle + iowait + irq + softirq + steal))
-      busy=$((total - idle - iowait))
-      # The load is what happened between two readings: the first only waits.
-      if [ "$last_total" -gt 0 ] && [ "$total" -gt "$last_total" ]; then
-        cpu=$((100 * (busy - last_busy) / (total - last_total)))
-        memory=$(awk '/^MemTotal:/ { total = $2 } /^MemAvailable:/ { free = $2 }
-          END { printf "\"memTotal\": %d, \"memUsed\": %d", total * 1024, (total - free) * 1024 }' /proc/meminfo)
-        disk=$(df -B1 --output=size,used,avail / | awk 'NR == 2 {
-          printf "\"diskTotal\": %s, \"diskUsed\": %s, \"diskFree\": %s", $1, $2, $3 }')
-        temp=$(cat "''${sensor:-/nonexistent}" 2>/dev/null || echo -1000)
-        echo "{\"cpu\": $cpu, $memory, $disk, \"temp\": $((temp / 1000))}"
-        sleep 2
-      else
-        sleep 0.3
-      fi
-      last_total=$total
-      last_busy=$busy
-    done
+    exec ${pkgs.python3}/bin/python3 ${./stats.py}
   '';
 
   # Executables on PATH for the launcher, as wmenu-run lists them.
@@ -144,12 +111,12 @@ let
     import Quickshell
 
     Singleton {
-        readonly property string diskFree: "${diskFree}"
         readonly property string alwaysOn: "${alwaysOn}"
         readonly property string agenda: "${agenda}"
         readonly property string mail: "${mail}"
         readonly property string opaque: "${opaque}"
         readonly property string stats: "${stats}"
+        readonly property string brightness: "${pkgs.brightnessctl}/bin/brightnessctl"
         readonly property string commands: "${commands}"
         readonly property string agentSessions: "${agentSessions}"
     }

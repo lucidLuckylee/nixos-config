@@ -6,6 +6,7 @@ import Quickshell
 import Quickshell.Bluetooth
 import Quickshell.Networking
 import Quickshell.Services.Pipewire
+import Quickshell.Services.UPower
 
 Singleton {
     // PipeWire audio values stay at their stubs until the node is tracked.
@@ -23,6 +24,17 @@ Singleton {
     readonly property bool btLive: btAdapter !== null && btAdapter.enabled
     readonly property var btConnected:
         btAdapter ? (btAdapter.devices.values.find(d => d.connected) ?? null) : null
+
+    readonly property var battery: UPower.displayDevice
+    readonly property bool hasBattery: battery !== null && battery.isPresent
+    readonly property bool charging: battery !== null && battery.state === UPowerDeviceState.Charging
+    readonly property real batteryLevel: battery ? battery.percentage : 0
+    // How long it lasts or takes to fill, as h:mm; "" when that is not known.
+    readonly property string batteryTime: {
+        const seconds = !battery ? 0 : charging ? battery.timeToFull : battery.timeToEmpty;
+        if (!seconds) return "";
+        return Math.floor(seconds / 3600) + ":" + String(Math.floor((seconds % 3600) / 60)).padStart(2, "0");
+    }
 
     function md(code) {
         return String.fromCodePoint(code);

@@ -5,7 +5,6 @@ import Quickshell
 import Quickshell.Wayland
 import Quickshell.I3
 import Quickshell.Io
-import Quickshell.Services.UPower
 import QtQuick
 import QtQuick.Layouts
 
@@ -170,24 +169,6 @@ PanelWindow {
         precision: SystemClock.Minutes
     }
 
-    property string diskFree: "--"
-
-    Process {
-        id: df
-        command: [Paths.diskFree]
-        running: true
-        stdout: SplitParser {
-            onRead: line => bar.diskFree = line.trim()
-        }
-    }
-
-    Timer {
-        interval: 60000
-        repeat: true
-        running: true
-        onTriggered: df.running = true
-    }
-
     Chrome {
         id: chrome
         parent: surface
@@ -200,10 +181,7 @@ PanelWindow {
 
         pills: cluster
 
-        ModesMenu { window: chrome }
-        ConnectionsMenu { window: chrome }
-        SystemMenu { window: chrome }
-        VolumeMenu { window: chrome }
+        ControlMenu { window: chrome }
         CalendarMenu { window: chrome }
         AgentsMenu { window: chrome }
         MailMenu { window: chrome }
@@ -312,24 +290,6 @@ PanelWindow {
                 }
             }
 
-            // The desktop's switches. Screens kept awake show here, since that
-            // one is easy to forget.
-            StatusPill {
-                id: modes
-
-                menu: "modes"
-                onHoverChanged: hovered => bar.pillHover(menu, hovered)
-                onActivated: bar.pillActivated(menu)
-
-                glyph: String.fromCodePoint(0xf062e)  // md-tune
-
-                Icon {
-                    visible: AlwaysOn.active
-                    text: String.fromCodePoint(0xf0208)  // md-eye
-                    color: modes.lit ? modes.tone : Theme.primary
-                }
-            }
-
             StatusPill {
                 menu: "mail"
                 onHoverChanged: hovered => bar.pillHover(menu, hovered)
@@ -341,107 +301,64 @@ PanelWindow {
                 tint: Theme.hot
             }
 
-            // Wi-Fi and Bluetooth: the network and the device that are connected.
+            // Everything about the machine in one pill, which opens the control
+            // panel. Its icons move only under the pointer or while the panel
+            // is open: anything that moves all the time redraws the whole bar.
             StatusPill {
-                id: connections
+                id: control
 
-                menu: "connections"
+                menu: "control"
                 onHoverChanged: hovered => bar.pillHover(menu, hovered)
                 onActivated: bar.pillActivated(menu)
 
-                readonly property var network: Status.wifiNetwork
-                readonly property var device: Status.btConnected
+                readonly property bool awake: lit || hovered
+                readonly property bool low: Status.batteryLevel < 0.2 && !Status.charging
 
-                glyph: {
-                    if (!Status.wifiLive) return Status.md(0xf05aa);  // md-wifi-off
-                    if (!network) return Status.md(0xf092b);          // md-wifi-strength-alert-outline
-                    return Status.wifiGlyph(Status.strength(network));
+                HudIcon {
+                    kind: "signal"
+                    size: 16
+                    value: Status.wifiNetwork ? Status.strength(Status.wifiNetwork) : 0
+                    tint: control.tone
+                    running: control.awake
                 }
-
-                label: network
-                    ? network.name + " " + Math.round(Status.strength(network) * 100) + "%"
-                    : "offline"
-
-                Icon {
-                    text: {
-                        if (!Status.btLive) return Status.md(0xf00b2);       // md-bluetooth-off
-                        if (connections.device) return Status.md(0xf00b1);   // md-bluetooth-connect
-                        return Status.md(0xf00af);                           // md-bluetooth
-                    }
-                    color: connections.tone
+                HudIcon {
+                    kind: "bluetooth"
+                    size: 16
+                    live: Status.btLive
+                    tint: control.tone
+                    running: control.awake && Status.btConnected !== null
+                }
+                HudIcon {
+                    kind: "speaker"
+                    size: 16
+                    value: Status.audio === null || Status.audio.muted ? 0 : 1
+                    tint: control.tone
+                    running: control.awake
+                }
+                // Screens kept awake show here, since that is easy to forget.
+                HudIcon {
+                    visible: AlwaysOn.active
+                    kind: "eye"
+                    size: 16
+                    tint: control.lit ? control.tone : Theme.primary
+                    running: control.awake
+                }
+                Liquid {
+                    visible: Status.hasBattery
+                    implicitWidth: 9
+                    implicitHeight: 15
+                    radius: 2
+                    upright: true
+                    level: Status.batteryLevel
+                    stir: Status.charging ? 0.6 : 0
+                    tint: control.low ? Theme.hot : control.tone
+                    running: control.awake
                 }
                 Label {
-                    visible: text !== ""
-                    text: {
-                        const device = connections.device;
-                        if (!device) return "";
-                        const name = Status.deviceName(device);
-                        return device.batteryAvailable
-                            ? name + " " + Math.round(device.battery * 100) + "%"
-                            : name;
-                    }
-                    color: connections.tone
+                    visible: Status.hasBattery
+                    text: Math.round(Status.batteryLevel * 100) + "%"
+                    color: control.low ? Theme.hot : control.tone
                 }
-            }
-
-            StatusPill {
-                menu: "volume"
-                onHoverChanged: hovered => bar.pillHover(menu, hovered)
-                onActivated: bar.pillActivated(menu)
-
-                glyph: Status.volumeGlyph(Status.audio)
-                label: Status.volumeText(Status.audio)
-                alert: Status.audio !== null && Status.audio.muted
-                tint: Theme.hot
-            }
-
-            // Free space on the root disk; the menu has the rest of the machine.
-            StatusPill {
-                menu: "system"
-                onHoverChanged: hovered => bar.pillHover(menu, hovered)
-                onActivated: bar.pillActivated(menu)
-
-                glyph: String.fromCodePoint(0xf02ca)  // md-harddisk
-                label: bar.diskFree
-            }
-
-            StatusPill {
-                readonly property var battery: UPower.displayDevice
-                readonly property bool charging:
-                    battery && battery.state === UPowerDeviceState.Charging
-                readonly property real level: battery ? battery.percentage : 0
-
-                visible: battery !== null && battery.isPresent
-
-                glyph: {
-                    if (!battery) return String.fromCodePoint(0xf0091);  // md-battery-unknown
-                    if (level >= 0.995)
-                        return String.fromCodePoint(charging ? 0xf0085 : 0xf0079);
-                    if (level < 0.10 && !charging)
-                        return String.fromCodePoint(0xf0083);            // md-battery-alert
-
-                    const tenth = Math.max(1, Math.floor(level * 10));
-                    const charged = [0, 0xf089c, 0xf0086, 0xf0087, 0xf0088, 0xf089d,
-                                     0xf0089, 0xf089e, 0xf008a, 0xf008b];
-                    return String.fromCodePoint(
-                        charging ? charged[tenth] : 0xf0079 + tenth);
-                }
-
-                label: {
-                    if (!battery) return "";
-                    const percent = Math.round(level * 100) + "%";
-
-                    const seconds = charging ? battery.timeToFull : battery.timeToEmpty;
-                    if (!seconds) return percent;
-
-                    const hours = Math.floor(seconds / 3600);
-                    const minutes = Math.floor((seconds % 3600) / 60);
-                    return percent + " (" + hours + ":"
-                        + String(minutes).padStart(2, "0") + ")";
-                }
-
-                alert: level < 0.25 && !charging
-                tint: Theme.hot
             }
 
             StatusPill {

@@ -200,14 +200,6 @@ Item {
                                 clickable: !busy
                                 onClicked: menu.activate(row.modelData)
 
-                                Icon {
-                                    text: Status.wifiGlyph(row.strength)
-                                    color: row.current ? Ink.mark
-                                         : Qt.alpha(row.tone, row.busy ? 1 : 0.75)
-                                    Behavior on color { CAnim { motion: Motion.fastEffect } }
-                                    Pulse on opacity { running: row.busy }
-                                }
-
                                 Label {
                                     Layout.fillWidth: true
                                     Layout.leftMargin: Tokens.spacing.extraSmall
@@ -219,6 +211,14 @@ Item {
                                         : Qt.alpha(row.tone, row.modelData.known ? 1 : 0.7)
                                 }
 
+                                Label {
+                                    visible: row.current
+                                    text: "LINKED"
+                                    font.pixelSize: 9
+                                    font.letterSpacing: 1
+                                    color: Ink.mark
+                                }
+
                                 // A lock marks networks that will ask for a password.
                                 Icon {
                                     visible: !row.modelData.known && menu.takesPassword(row.modelData)
@@ -227,12 +227,14 @@ Item {
                                     font.pixelSize: Tokens.fontSize.small
                                 }
 
-                                Label {
-                                    text: Math.round(row.strength * 100) + "%"
-                                    rightPadding: Tokens.spacing.extraSmall
-                                    color: row.current
-                                        ? Qt.alpha(Ink.mark, 0.8)
-                                        : Ink.dim
+                                // Its arcs ripple on the network that is connected.
+                                HudIcon {
+                                    kind: "signal"
+                                    value: row.strength
+                                    live: row.current || row.busy
+                                    tint: row.current ? Ink.mark : row.tone
+                                    running: menu.active
+                                    Pulse on opacity { running: row.busy }
                                 }
                             }
                         }
